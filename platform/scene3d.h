@@ -112,6 +112,8 @@ struct Settings {
     int flickerFollowsBake=1;
     // Baked lights below a floor (or above a ceiling) don't light it (baked_lighting.h); changing it re-bakes the lights.
     int flatsOneSided=1;
+    // Baked light cell size in map units (1-16): smaller is sharper and slower to bake (map.cpp).
+    float bakeCell=4.0f;
     float visorShadowLift=0.75f;   // night vision: how far it sees into shade and shadows (0-1)
     float visorGain=5.0f;          // night vision: its amplification (1-10)
     int visorSmartExposure=1;      // night vision turns its gain down in bright places and keeps lights' detail // The PS1's Nightmare Spectres (p_nightmare.c): some Demons and Spectres, and a few new, darkening and twice as tough. // Spectres half see-through, lit as any monster, as on the PlayStation; 0 DOOM's dark shimmer.

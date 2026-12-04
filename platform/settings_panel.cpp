@@ -673,6 +673,10 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                     check("flicker_follows_bake","Lamp flicker follows soft shadows",&s.flickerFollowsBake,
                         "A torch's or lamp's flicker brightens and dims only where its baked light reaches, so it keeps the baked light's soft "
                         "shadow edges. Off: the flicker throws a sharp shadow of its own, which can show as a hard pulsing line on the floor."),
+                    slider("bake_cell","Baked light detail",&s.bakeCell,1,16,0.5,
+                        "The size in map units of the cells baked light, shadows, bounce and contact shading are stored in. Smaller is "
+                        "sharper and takes longer to bake; larger is softer and blurrier. 4 is the default. Changing it rebuilds and "
+                        "re-bakes the level, as loading it does. Very large maps coarsen it to fit."),
                     check("flats_one_sided","Glow stays below ledges",&s.flatsOneSided,
                         "Baked light from below a floor doesn't light it: a sunken slime or lava pit lights its own walls, not a strip along "
                         "the edge of the walkway above it. Changing it re-bakes the level's lights."),

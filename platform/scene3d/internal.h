@@ -208,7 +208,7 @@ extern std::vector<SeamCell> seamCells;
 // RGBA8 per cell: floor and ceiling contact distance, baked sun visibility,
 // light flow weight.
 extern std::vector<uint8_t> contactCells;
-extern float mapOrigin[2],mapCell;
+extern float mapOrigin[2],mapCell,builtBakeCell;
 extern int mapWidth,mapHeight;
 std::vector<Point> clip(const std::vector<Point> &poly,Point origin,Point direction,bool right);
 void buildMap();

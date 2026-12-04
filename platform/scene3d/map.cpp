@@ -13,7 +13,7 @@ constexpr float seamBand=16,contactRange=48;
 std::vector<SeamCell> seamCells;
 
 std::vector<uint8_t> contactCells;
-float mapOrigin[2],mapCell=4;int mapWidth=0,mapHeight=0;
+float mapOrigin[2],mapCell=4,builtBakeCell=-1;int mapWidth=0,mapHeight=0;
 std::vector<Point> clip(const std::vector<Point> &poly,Point origin,Point direction,bool right) {
     std::vector<Point> out; if(poly.empty()) return out;
     auto distance=[&](Point p) {double d=(double)direction.x*(p.y-origin.y)-(double)direction.y*(p.x-origin.x);return right?-d:d;};
@@ -203,7 +203,12 @@ static void classifySectorMist() {
 }
 static void buildSurfaceMaps(float minx,float miny,float maxx,float maxy) {
     minx-=64;miny-=64;maxx+=64;maxy+=64;
-    mapCell=std::max(4.0f,std::ceil(std::max(maxx-minx,maxy-miny)/1024.0f));
+    // The cell size (F4 Baked light detail, settings.bakeCell, 4 by default):
+    // huge maps coarsen in proportion as they always did at 4 (1024 cells
+    // across), and never past 4096 cells across, for memory.
+    float extent=std::max(maxx-minx,maxy-miny),wanted=std::clamp(settings.bakeCell,1.0f,16.0f);
+    mapCell=std::max({wanted,std::ceil(extent/1024.0f)*wanted/4,extent/4096.0f});
+    builtBakeCell=settings.bakeCell;
     mapOrigin[0]=minx;mapOrigin[1]=miny;
     mapWidth=(int)std::ceil((maxx-minx)/mapCell);mapHeight=(int)std::ceil((maxy-miny)/mapCell);
     size_t count=(size_t)mapWidth*mapHeight;

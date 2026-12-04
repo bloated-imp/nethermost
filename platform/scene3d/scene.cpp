@@ -264,7 +264,8 @@ static void startLevel() {
     prepareRagdolls();
     levelSerial=r_levelserial;
 }
-static bool levelPending() {return levelSerial!=r_levelserial||floors.empty();}
+// A new Baked light detail rebuilds the level's maps and bakes as a level load does.
+static bool levelPending() {return levelSerial!=r_levelserial||floors.empty()||builtBakeCell!=settings.bakeCell;}
 bool bakesPending() {
     return (settings.bakedLights&&lightBakeKey!=lightBakeInputs())||(settings.bounce&&bounceKey!=bounceInputs())||
         ((settings.skyLight||settings.bakedAO)&&ambientKey!=bakeThingsKey)||(settings.lightFlow&&flowKey!=flowInputs())||(settings.sun&&!sunBaked);
