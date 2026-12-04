@@ -14,6 +14,7 @@
 #define MODE_GLASS_DARK      16u   // glass pass only: the shadow beside a fracture edge
 #define MODE_RELIT           8u    // per-pixel light from the silhouette normals
 #define MODE_FLIPPED         16u   // mirrored sprite frame: flip the normals too
+#define MODE_LIT_PROP        16u   // world sprites only, without MODE_RELIT: a lamp lit by the room; the texels round its glow catch its light (world.frag)
 #define MODE_LAMP_OFF        16u   // map surfaces only, with MODE_DEAD_GLOW: switched off by its sector, not shot out
 #define MODE_MIRROR_FLOOR    32u   // a liquid floor sampling the reflection pass
 #define MODE_PICKUP          64u   // pickups: a soft pulse and some bloom
@@ -21,6 +22,7 @@
 #define MODE_STAINED_GLASS   128u  // map surfaces only: leaded stained glass (Image::leaded)
 #define MODE_BLOOD           256u  // blood decal; vTint carries wetness and drying
 #define MODE_HARD_SILHOUETTE 512u  // shadow pass: keep the sprite's pixel outline
+#define MODE_NIGHTMARE       512u  // world sprites only, with MODE_FUZZ: a PS1 Nightmare Spectre, drawn subtractively
 #define MODE_SOFT            1024u // effect sprite: dithers out at floors, drawn in front of walls
 #define MODE_STIPPLED        1024u // decal pass only: a hard silhouette's edge breaks into a stipple
 #define MODE_DECAL_OUTSIDE   2048u // decal pass only: the mark lies out under the sky (in the weather's whiteout)

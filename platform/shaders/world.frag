@@ -92,6 +92,7 @@ layout(location=0) out vec4 outColor;
 #include "world/settled.glsl"
 #include "world/weapon.glsl"
 #include "world/mirror.glsl"
+#include "nightvision.glsl"
 #include "world/fog_march.glsl"
 // The classic flashlight's light, gathered apart from pulse (classicBeam).
 vec3 beamLight=vec3(0);
@@ -268,8 +269,30 @@ void main() {
     bool fullbright=sprite&&(vLampTint>>24)==0u;   // fullbrightTint (scene3d.h)
     // Weapons 2.0 off, the weapon is DERP's: no Light level.
     bool plainWeapon=sprite&&c.levels.w<=0.0&&(vMode&(MODE_SCREEN|MODE_FACE))==MODE_SCREEN;
-    float levelScale=fullbright||plainWeapon||c.levels.x<=0.0?1.0:c.levels.x;
+    // Not under the light amplification visor (c.effects.z 1): it lights all, as in DOOM.
+    float levelScale=fullbright||plainWeapon||c.levels.x<=0.0||c.effects.z==1.0?1.0:c.levels.x;
     float light=lit.light*levelScale;
+    // Night vision (c.doomLook.w, nightvision.glsl) amplifies the light the place
+    // has, Light level and all, softly topped at full (c.nightVision.x the gain), before
+    // DOOM's distance darkening takes it, so a dark corridor shows down its length.
+    // Lamps, flashes and the flashlight add on top unamplified, so they don't blow out.
+    bool amplified=c.doomLook.w>0.0&&!fullbright&&(vMode&MODE_FACE)==0u;
+    if(amplified) light=1.0-exp(-c.nightVision.x*light);
+    // DOOM's distance darkening (F4 Nethermost, c.doomLook.x), its own light
+    // tables (r_main.c R_InitLightTables): of its 32 colormaps a surface takes
+    // the one its light picks (16 levels, 4 maps apart) less 1280 over its
+    // distance ahead, so up close everything is lit full and further off it
+    // sinks in whole steps, a dark room within a few metres, a bright one
+    // hardly at all. Fullbright frames, the weapon and the face keep theirs.
+    if(c.doomLook.x>0.0&&c.effects.z==0.0&&!fullbright&&(vMode&MODE_SCREEN)==0u) {
+        vec2 ahead=length(c.forward.xy)>1e-4?normalize(c.forward.xy):vec2(1.0,0.0);
+        float depth=max(dot(vWorld.xy-c.eye.xy,ahead),1.0);
+        float startmap=(15.0-min(floor((amplified?light:lit.light)*16.0),15.0))*4.0;
+        // Night vision sees further into the dark: at most mid-way down DOOM's
+        // colormaps with see into shadows full (c.nightVision.y).
+        float colormap=clamp(floor(startmap-1280.0/depth),0.0,amplified?31.0-15.0*c.nightVision.y:31.0);
+        light=(32.0-colormap)/32.0*(amplified?1.0:levelScale);
+    }
     // Weather and wear (world/wear.glsl): streaks, wet ground and snow.
     Wear wear=Wear(0.0,0.0,false,0.0,0.0,0.0,0.0,0.0,false,0.0,vec2(0.0));
     if(mapped&&!blood&&!glassy&&cycleMean.a==0.0) {wear=surfaceWear(vWorld-vec3(0.0,0.0,vLift),normal,vUV.x,sector,bakeFlags);snowWear=wear.snow;}
@@ -279,7 +302,7 @@ void main() {
     // units in colormap-like 1/16 steps; vSun holds strength and height.
     float grounding=1.0;
     if(sprite&&(vMode&MODE_GROUNDED)!=0u&&c.effects.z==0.0)
-        grounding=round(mix(1.0,mix(0.72,1.0,smoothstep(0.0,24.0,vSun.y)),vSun.x)*16.0)/16.0;
+        grounding=round(mix(1.0,mix(0.72,1.0,smoothstep(0.0,24.0,vSun.y)),vSun.x*(1.0-visorLift()))*16.0)/16.0;
     light*=grounding;
     // MODE_SCREEN|MODE_RELIT: the relit weapon (weapon.glsl).
     bool weapon=sprite&&(vMode&(MODE_SCREEN|MODE_RELIT))==(MODE_SCREEN|MODE_RELIT)&&(c.effects.z==0.0||(vMode&MODE_FACE)!=0u);   // the face stays itself under the invulnerability's colors
@@ -336,9 +359,29 @@ void main() {
     float emission=0.0;
     // MODE_GLOWING_EYES: a monster's painted eyes shine a little past full
     // brightness whatever light falls on it.
+    // A lamp lit by the room (MODE_LIT_PROP): which of its flames a texel belongs to
+    // (the normals' x, 8 + 32 per flame; a glowing texel takes the wax below it),
+    // and that flame's flicker (a byte of vLightMask.x).
+    bool litProp=sprite&&!wound&&(vMode&(MODE_LIT_PROP|MODE_RELIT|MODE_SCREEN))==MODE_LIT_PROP;
+    float flameFlicker=1.0;
+    if(litProp) {
+        ivec2 size=textureSize(image,0),at=clamp(ivec2(floor(uv)),ivec2(0),size-1);
+        float idCode=texelFetch(image,at,0).b;
+        for(int down=1;down<=4&&idCode>0.5;++down) idCode=texelFetch(image,clamp(at+ivec2(0,down),ivec2(0),size-1),0).b;
+        uint flame=idCode<0.5?uint(clamp(round((idCode*255.0-8.0)/32.0),0.0,3.0)):0u;
+        flameFlicker=float((vLightMask.x>>(8u*flame))&255u)/255.0;
+    }
     if(sprite&&!wound&&(vMode&MODE_GLOWING_EYES)!=0u&&c.effects.z==0.0) {
-        emission=eyeGlow(image,uv);
+        emission=eyeGlow(image,uv)*(litProp?mix(0.75,1.0,flameFlicker):1.0);
         illumination=max(illumination,vec3(emission*1.2));
+    }
+    // MODE_LIT_PROP: a lamp lit by the room (geometry.cpp). The texels round its
+    // glow catch its light, in its glow colour (vStatic, its strength in alpha),
+    // by how near the glow they lie (the normals' y, propGlow in images.cpp).
+    if(sprite&&!wound&&(vMode&(MODE_LIT_PROP|MODE_RELIT|MODE_SCREEN))==MODE_LIT_PROP&&c.effects.z==0.0) {
+        vec2 n=texelFetch(image,clamp(ivec2(floor(uv)),ivec2(0),textureSize(image,0)-1),0).ba;
+        vec4 glowLight=unpackUnorm4x8(vStatic);
+        if(n.x<0.5) illumination+=glowLight.rgb*glowLight.a*2.0*n.y*flameFlicker;
     }
     if(!sprite&&c.materials.x>0.0&&c.effects.z==0.0) {
         // The blue channel carries a mask, independent of palette/coverage.
@@ -380,6 +423,40 @@ void main() {
         color.rgb=bfgMelted(color.rgb,melt);
         illumination=mix(illumination,vec3(1.0),melt);
         specular*=1.0-melt;
+    }
+    // The bloody chainsaw (saw_blood.cpp, c.sawBlood): its texture's third part
+    // holds the bloodiness at which blood reaches each pixel; past it the blood
+    // lies over the paint, keeping its shading, fresh (c.sawBloodColor) and wet
+    // or dried darker and browner (y: how wet).
+    // The bloody chainsaw (saw_blood.cpp, c.sawBlood): its texture's third part
+    // holds the bloodiness at which blood reaches each pixel. Past it, how far past
+    // is how thick the blood lies there: thin at a blot's edge, thick where it
+    // gathered first. Thin blood lets the paint through, stained red (its color
+    // absorbs the rest); thick it is the blood's own dark color. Its thickness
+    // gives it a surface of its own (sawNormal), rounded at the edges of each
+    // blot, for its wet shine below. Dried (c.sawBlood.y: how wet) it is browner,
+    // darker and matte.
+    float sawBlood=0.0,sawWet=0.0,sawThick=0.0;vec3 sawNormal=vec3(0);
+    if(weapon&&(vMode&MODE_FACE)==0u&&c.sawBlood.w>0.0&&c.sawBlood.x>0.0) {
+        ivec2 size=textureSize(image,0);int width=(size.x-4)/3;
+        ivec2 at=clamp(ivec2(floor(vUV)),ivec2(0),ivec2(width-1,size.y-1));
+        float reaches=texelFetch(image,ivec2(at.x+2*width+4,at.y),0).r;
+        if(reaches<0.999&&c.sawBlood.x>=reaches) {
+            sawBlood=1.0;sawWet=c.sawBlood.y;
+            #define SAW_THICK(q) saturate((c.sawBlood.x-texelFetch(image,ivec2(clamp(q,ivec2(0),ivec2(width-1,size.y-1)).x+2*width+4,clamp(q,ivec2(0),ivec2(width-1,size.y-1)).y),0).r)*10.0)
+            sawThick=SAW_THICK(at);
+            float gx=SAW_THICK(at+ivec2(1,0))-SAW_THICK(at-ivec2(1,0)),gy=SAW_THICK(at+ivec2(0,1))-SAW_THICK(at-ivec2(0,1));
+            #undef SAW_THICK
+            // Its surface: the gun's, tilted by the blood's own rise (texture x right, y down).
+            vec3 tilt=c.right.xyz*(-gx)-c.up.xyz*(-gy);
+            sawNormal=normalize(relit.normal+1.4*tilt);
+            vec3 hue=c.sawBloodColor.rgb/max(max(c.sawBloodColor.r,max(c.sawBloodColor.g,c.sawBloodColor.b)),0.001);
+            hue=mix(hue,vec3(1.0,0.42,0.25)*hue.r+vec3(0.0,0.0,0.0),(1.0-sawWet)*0.6);   // drying: toward brown
+            float through=exp(-1.7*(0.2+sawThick));   // how much of the paint shows through
+            vec3 stain=color.rgb*pow(max(hue,vec3(0.03)),vec3(1.0+4.0*sawThick));
+            vec3 body=c.sawBloodColor.rgb*mix(0.45,0.85,sawWet)*mix(vec3(1.0),vec3(0.75,0.6,0.55),1.0-sawWet);
+            color.rgb=mix(body*(0.7+0.3*sawThick),stain*1.15,through);
+        }
     }
     vec3 albedo=color.rgb;
     // The relit weapon's metal (Separate skin and metal, c.levels.z): grey
@@ -470,6 +547,24 @@ void main() {
         illumination=max(illumination,vec3(1.0/16.0));
         // The plasma rifle's vent (weapon.glsl), in its own blue: after the rules above.
         illumination+=ventLit;specular+=ventGlow;
+        // The chainsaw's blood: wet it shines, most where it turns from the eye; dried it is matte.
+        if(sawBlood>0.0) {
+            // Blood takes the light as a dark, deep red: never lifted past its own color.
+            illumination=min(illumination,vec3(0.95));
+            // Wet, it is a liquid's mirror on its own rounded surface: the room it
+            // faces, strongest where it turns from the eye, and small sharp white
+            // highlights on its tops and rims from the light above; the paint's
+            // own shine is lost under it. Dried, matte.
+            const vec3 luma=vec3(0.299,0.587,0.114);
+            mat3 frame=transpose(mat3(c.right.xyz,c.up.xyz,c.forward.xyz));
+            float facing=saturate(dot(sawNormal,relit.view)),fresnel=0.04+0.96*pow(1.0-facing,5.0);
+            vec3 mirrored=weaponSurroundings(frame*reflect(-relit.view,sawNormal));
+            float level=dot(illumination,luma);
+            vec3 toLight=normalize(c.up.xyz*0.8+relit.view*0.6+c.forward.xyz*0.2);
+            float glint=pow(saturate(dot(sawNormal,normalize(toLight+relit.view))),120.0)*saturate(sawThick*2.5-1.2);
+            specular*=0.25;
+            specular+=sawWet*(hueSteps(mirrored*(0.05+0.35*fresnel)*sawThick)+vec3(round(glint*level*0.6*16.0)/16.0));
+        }
     }
     // MODE_FACE: painted skin already leans red, so colored light takes it
     // only part of the way (a red room tints the face, not floods it), and
@@ -586,6 +681,14 @@ void main() {
         }
         color.rgb+=beamGlow(way,lit/8.0);   // the beam lighting the air in front (beam_air.glsl)
     }
+    // Before the fog, so it fogs as everything round it does. A pickup's glow and blinking (MODE_PICKUP) sink into the dark with
+    // distance, with DOOM's distance darkening (c.doomLook.x): clear up close,
+    // a faint glint across a large room.
+    if(c.doomLook.x>0.0&&(vMode&(MODE_PICKUP|MODE_SCREEN))==MODE_PICKUP) {
+        vec2 ahead=length(c.forward.xy)>1e-4?normalize(c.forward.xy):vec2(1.0,0.0);
+        float depth=max(dot(vWorld.xy-c.eye.xy,ahead),1.0);
+        color.rgb*=mix(1.0,0.12,smoothstep(192.0,900.0,depth))*(fullbright?min(c.levels.x>0.0?c.levels.x*1.6:1.0,1.0):1.0);
+    }
     if((vMode&MODE_SCREEN)==0u) {
         vec4 fog=fogAlong(vWorld);
         color.rgb=color.rgb*fog.a+fog.rgb;
@@ -634,7 +737,63 @@ void main() {
     // is drawn. After the exposure, so the fully fogged matches the clear.
     if(c.farFog.w>0.0&&(vMode&MODE_SCREEN)==0u)
         color.rgb=mix(color.rgb,c.farFog.rgb,saturate((length(vWorld-c.eye.xyz)-c.farFogRange.x)/max(c.farFogRange.y-c.farFogRange.x,1.0)));
-    if((vMode&MODE_FUZZ)!=0u) {color.rgb*=0.3;color.a=0.65;}
+    // A spectre: DOOM's dark shimmer, or as the PlayStation drew them, lit as
+    // any monster: (PS1 spectres, c.doomLook.y) added over what is behind at a
+    // quarter, a faint glowing ghost; a Nightmare Spectre (MODE_NIGHTMARE)
+    // darkening it by its own lit color, a dark shape that fades into the
+    // gloom as its light does. Their passes blend (drawWorld).
+    if((vMode&MODE_FUZZ)!=0u) {
+        // DOOM's fuzz shimmer, shared by PS1 spectres and Nightmare Spectres:
+        // each of the spectre's pixels a little darker or lighter than its
+        // neighbours, changing about 17 times a second, as the PC drew it.
+        ivec2 fuzzTexel=ivec2(floor(vUV));
+        int fuzzStep=int(floor(c.fog.w*17.5));
+        float shimmer=float(tileHash(ivec2(fuzzTexel.x,fuzzTexel.y+fuzzStep*3),0x51ed27u+uint(fuzzStep))&255u)/255.0-0.5;
+        // Its own paint, as much as the light where it stands lets show: a dark
+        // shape up close that fades with the light, distance darkening and all.
+        // The PS1 took the monster's colours away from the scene, a red demon
+        // leaving a teal, near-inverted shape: what is behind darkened (alpha)
+        // and a faint teal of its inverted paint added (its pass, drawWorld),
+        // both as strong as its light lets, distance darkening and all, but
+        // never under half, so it still shows a fair way off and in the dark.
+        // Your own weapon and face, invisible (blur sphere): see-through, in the
+        // same shimmer, the way the spectres show.
+        if((vMode&MODE_SCREEN)!=0u) color.a=saturate(0.42+0.6*shimmer);
+        else if((vMode&MODE_NIGHTMARE)!=0u) {
+            // Fading out with distance from the player: clear up close, about
+            // a third at 275, gone past 560 (E1M5's first one shows as you step off the nukage, 500 off).
+            float away=length(vWorld.xy-c.eye.xy);
+            float seen=mix(0.5,1.0,saturate(light*2.5))*pow(1.0-smoothstep(60.0,560.0,away),2.0);
+            color.rgb=(1.0-albedo)*vec3(0.02,0.1,0.11)*seen*(1.0+0.6*shimmer);
+            color.a=saturate(0.7+0.45*shimmer)*seen;
+        }
+        // PS1 spectres: the PlayStation's faint glowing ghost (its lit paint
+        // added at a quarter) over DOOM's fuzz, what is behind darkened in the
+        // shimmer (its pass blends, drawWorld).
+        else if(c.doomLook.y>0.0) {
+            color.rgb*=0.25;
+            color.a=0.37+0.45*shimmer;
+        }
+        else {color.rgb*=0.3;color.a=0.65;}
+    }
+    // The light amplification visor (c.effects.z 1) with its static (c.doomLook.z):
+    // whole Doom pixels a step lighter or darker, changing about 17 times a second,
+    // as an amplified picture grains. Not on the weapon or the status bar.
+    if(c.effects.z==1.0&&c.doomLook.z>0.0&&(vMode&MODE_SCREEN)==0u) {
+        ivec2 pixel=ivec2(floor(gl_FragCoord.xy/max(c.fx2.x,1.0)));
+        int grainStep=int(floor(c.fog.w*17.5));
+        float grain=float(tileHash(pixel,0x2c1b3c6du+uint(grainStep))&255u)/255.0-0.5;
+        // In the dark (2): full where it was dark, a fifth of it where it was lit.
+        float grainAmount=c.doomLook.z>1.5?mix(0.2,1.0,visorDark):1.0;
+        color.rgb=saturate(color.rgb*(1.0+0.28*grainAmount*grain)+0.02*grainAmount*grain);
+    }
+    // Smart night vision (c.nightVision.z, exposure.cpp): its exposure, and the
+    // highlights rolled off short of full, keeping their hue, so a lamp or a
+    // blinking light shows its detail instead of clipping flat.
+    if(c.doomLook.w>0.0&&c.nightVision.z>0.0&&(vMode&(MODE_SCREEN|MODE_FACE))!=(MODE_SCREEN|MODE_FACE)) color.rgb=nightHighlights(color.rgb*c.nightVision.z);
+    // Night vision (nightvision.glsl) on your own weapon too, drawn over the
+    // presented view; not the status bar's face.
+    if(c.doomLook.w>0.0&&(vMode&(MODE_SCREEN|MODE_FACE))==MODE_SCREEN) color.rgb=nightVision(color.rgb,ivec2(0),false);
     if(c.effects.y>0.0) {
         color.rgb*=0.88+0.12*sin(gl_FragCoord.y*3.14159265);
         color.rgb=floor(color.rgb*31.0+0.5)/31.0;

@@ -333,6 +333,109 @@ static bool livingMonsterLump(int lump) {
     }
     return lump>=0&&lump<(int)living.size()&&living[lump];
 }
+// Sprite lumps of the fullbright frames of lamps and other glowing props: things
+// that are no monster, missile, pickup or shootable, whose frames DOOM marks
+// fullbright whole (the floor lamp's column and base with its cap). Read from
+// the state table, so DEHACKED props count. litPropThing (geometry.cpp) lights
+// them by the room, all but their glowing texels (propGlow, below).
+bool litPropLump(int lump) {
+    static std::vector<char> props;
+    if(props.empty()) {
+        props.assign(numlumps,0);
+        for(const mobjinfo_t &info:mobjinfo) {
+            if(info.flags&(MF_COUNTKILL|MF_MISSILE|MF_SPECIAL|MF_SHOOTABLE))continue;
+            for(int s=info.spawnstate,steps=0;s>0&&s<NUMSTATES&&steps<64;s=states[s].nextstate,++steps) {
+                const state_t &state=states[s];int frame=state.frame&FF_FRAMEMASK;
+                if(!(state.frame&FF_FULLBRIGHT)||state.sprite<0||state.sprite>=numsprites||frame>=sprites[state.sprite].numframes)continue;
+                for(short rotation:sprites[state.sprite].spriteframes[frame].lump)
+                    if(rotation>=0&&firstspritelump+rotation<numlumps)props[firstspritelump+rotation]=1;
+            }
+        }
+    }
+    return lump>=0&&lump<(int)props.size()&&props[lump];
+}
+// Which texels of a glowing prop glow (0-255): found by colour, those in the
+// sprite's own glow colour (doom_sprite_glow: its strongest bright, saturated
+// hue) and bright enough, and the white-hot cores beside them. Hand corrections
+// where that misses: a candelabra's gold is as warm as its flames, a candle's
+// flame is too small to find; for those only the bright texels of their top
+// rows glow.
+static std::vector<byte> propGlow(const char *name,int w,int h,const byte *pixels,const byte *palette) {
+    std::vector<byte> glow((size_t)w*h,0);
+    struct Correction {const char *sprite;int top,bottom;float bright;};
+    static const Correction corrections[]={{"CBRA",0,4,0.5f},{"CAND",0,1,0.5f}};
+    auto rgbOf=[&](size_t i,float out[3]) {const byte *p=palette+pixels[2*i]*3;for(int c=0;c<3;++c)out[c]=p[c]/255.0f;};
+    for(const Correction &fix:corrections) if(!strncmp(name,fix.sprite,4)) {
+        for(int y=std::max(fix.top,0);y<=std::min(fix.bottom,h-1);++y) for(int x=0;x<w;++x) {
+            size_t i=(size_t)y*w+x;if(!pixels[2*i+1])continue;
+            float c[3];rgbOf(i,c);float hi=std::max({c[0],c[1],c[2]});
+            if(hi>=fix.bright)glow[i]=(byte)std::lround(std::clamp((hi-0.35f)/0.5f,0.0f,1.0f)*255);
+        }
+        return glow;
+    }
+    float hue[3];
+    if(doom_sprite_glow(pixels,(size_t)w*h,palette,hue)<=0)return glow;
+    float hueLength=std::sqrt(hue[0]*hue[0]+hue[1]*hue[1]+hue[2]*hue[2]);
+    for(size_t i=0;i<(size_t)w*h;++i) {
+        if(!pixels[2*i+1])continue;
+        float c[3];rgbOf(i,c);
+        float hi=std::max({c[0],c[1],c[2]}),lo=std::min({c[0],c[1],c[2]}),length=std::sqrt(c[0]*c[0]+c[1]*c[1]+c[2]*c[2]);
+        if(hi>=0.45f&&hi-lo>=hi*0.2f&&length>0&&(c[0]*hue[0]+c[1]*hue[1]+c[2]*hue[2])/(length*hueLength)>=0.93f)
+            glow[i]=(byte)std::lround(std::clamp((hi-0.35f)/0.5f,0.0f,1.0f)*255);
+    }
+    std::vector<byte> cores=glow;
+    for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+        size_t i=(size_t)y*w+x;if(!pixels[2*i+1]||glow[i])continue;
+        float c[3];rgbOf(i,c);
+        if(std::max({c[0],c[1],c[2]})<=0.8f||std::min({c[0],c[1],c[2]})<=0.6f)continue;
+        bool beside=false;
+        for(int dy=-2;dy<=2&&!beside;++dy) for(int dx=-2;dx<=2;++dx) {
+            int nx=x+dx,ny=y+dy;
+            if(nx>=0&&ny>=0&&nx<w&&ny<h&&glow[(size_t)ny*w+nx]) {beside=true;break;}
+        }
+        if(beside)cores[i]=255;
+    }
+    return cores;
+}
+// A prop's glowing texels in blobs, 8-connected, numbered in scan order: each
+// texel's blob, -1 where nothing glows. flameSpots and the near glow's flicker
+// (lumpImage) number a prop's flames alike.
+static std::vector<int> glowBlobs(int w,int h,const std::vector<byte> &glow,int &count) {
+    std::vector<int> blob((size_t)w*h,-1);count=0;
+    for(int start=0;start<w*h;++start) {
+        if(!glow[start]||blob[start]>=0)continue;
+        std::vector<int> todo{start};blob[start]=count;
+        while(!todo.empty()) {
+            int i=todo.back();todo.pop_back();int x=i%w,y=i/w;
+            for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx) {
+                int nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=w||ny>=h)continue;
+                int j=ny*w+nx;if(glow[j]&&blob[j]<0){blob[j]=count;todo.push_back(j);}
+            }
+        }
+        ++count;
+    }
+    return blob;
+}
+// Candles: their light runs down the wax under each flame (lumpImage's near glow).
+static bool candleArt(const char *name) {return !strncmp(name,"CBRA",4)||!strncmp(name,"CAND",4)||!strncmp(name,"CHDL",4);}
+const std::vector<FlameSpot> &flameSpots(int lump) {
+    static std::map<int,std::vector<FlameSpot>> spots;
+    auto found=spots.find(lump);if(found!=spots.end())return found->second;
+    std::vector<FlameSpot> &out=spots[lump];
+    if(lump<firstspritelump||lump>=numlumps)return out;
+    const Image &image=lumpImage(lump,false);
+    int w=image.width,h=image.height;
+    if((int)image.pixels.size()<w*h*2)return out;
+    char name[9];memcpy(name,lumpinfo[lump].name,8);name[8]=0;
+    auto glow=propGlow(name,w,h,image.pixels.data(),(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE));
+    int count;auto blob=glowBlobs(w,h,glow,count);
+    std::vector<float> sumX(count,0),weight(count,0);std::vector<int> top(count,h);
+    for(int i=0;i<w*h;++i) if(blob[i]>=0) {
+        int b=blob[i];sumX[b]+=(i%w+0.5f)*glow[i];weight[b]+=glow[i];top[b]=std::min(top[b],i/w);
+    }
+    for(int b=0;b<count;++b) if(weight[b]>0)out.push_back({sumX[b]/weight[b]-image.left,(float)(image.top-top[b])});
+    return out;
+}
 // The 0.25 weight floor lets small fixtures (key-door strips, console
 // screens) light their rooms. Computer and tech walls merely dotted with
 // LEDs (TEKWALL*, COMPTALL, COMPWERD: under 0.6% glows) keep their glowing
@@ -539,6 +642,40 @@ Image &lumpImage(int lump,bool flat) {
         std::vector<byte> eyes;
         if(!doom_stock_eyes(name,w,h,pixels.data(),eyes))eyes=doom_sprite_eyes(w,h,pixels.data(),palette);
         for(size_t i=0;i<eyes.size();++i)if(eyes[i]) {normals[2*i]=255;normals[2*i+1]=(byte)(192+eyes[i]*63/255);}
+    }
+    // A glowing prop's glowing texels take the same mark (litPropThing).
+    if(litPropLump(lump)) {
+        char name[9];memcpy(name,lumpinfo[lump].name,8);name[8]=0;
+        auto glow=propGlow(name,w,h,pixels.data(),palette);
+        for(size_t i=0;i<glow.size();++i)if(glow[i]) {normals[2*i]=255;normals[2*i+1]=(byte)(192+glow[i]*63/255);}
+        // The texels round the glow catch its light (MODE_LIT_PROP, world.frag): in
+        // y how near the nearest glowing texel is, in steps so it bands as DOOM's
+        // light does; in x which flame lights it (8 + 32 per flame, under half so
+        // it stands apart from the glow), for that flame's own flicker. A lamp's
+        // reaches 10 texels in four steps; a candle's runs down the wax under its
+        // flame and over the cup, 14 texels in 32 steps, eased at both ends (a
+        // smoothstep, to the power 1.5 for a longer, fainter tail) so it leaves the
+        // flame gently and thins out into nothing,
+        // sideways counting double so a candle doesn't light the next one. A prop
+        // is never relit, so its normals are free.
+        bool candle=candleArt(name);
+        float reach=candle?14:10,across=candle?2:1,steps=candle?32:4;
+        int blobs;auto blob=glowBlobs(w,h,glow,blobs);
+        for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+            size_t i=(size_t)y*w+x;
+            if(!pixels[2*i+1]||glow[i])continue;
+            float near=0;int flame=0;
+            for(int gy=std::max(0,y-(int)reach);gy<=std::min(h-1,y+(int)reach);++gy)
+                for(int gx=std::max(0,x-(int)reach);gx<=std::min(w-1,x+(int)reach);++gx) {
+                    size_t j=(size_t)gy*w+gx;if(!glow[j])continue;
+                    float d=std::hypot((float)(gx-x)*across,(float)(gy-y));
+                    float fade=std::max(0.0f,1-d/reach);
+                    float lit=glow[j]/255.0f*(candle?std::pow(fade*fade*(3-2*fade),1.5f):fade);
+                    if(lit>near){near=lit;flame=std::min(blob[j],3);}
+                }
+            near=std::floor(near*steps+0.5f)/steps;
+            normals[2*i]=(byte)(8+32*flame);normals[2*i+1]=(byte)std::lround(near*255);
+        }
     }
     Image image=upload(w,h,pixels.data(),SHORT(patch->leftoffset),SHORT(patch->topoffset),nullptr,normals.data());
     image.glowWeight=doom_sprite_glow(pixels.data(),(size_t)w*h,palette,image.glow.data());

@@ -383,6 +383,9 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                     check("classic_flashlight","Classic flashlight",&s.classicFlashlight,
                         "A shorter, warmer beam that works like Doom's own light levels: it brightens what it hits in "
                         "hard steps to a little past full brightness and no further, so monsters keep their palette colors.",hasFlashlight),
+                    check("beam_dither","Dithered flashlight steps",&s.beamDither,
+                        "The flashlight's rings of light meet in a fine ordered dither on the wall's own pixels, as the PlayStation "
+                        "dithered its shading, instead of a hard step. Works with Classic flashlight.",hasFlashlight),
                     check("stippled_shadows","Stippled shadow edges",&s.stippledShadows,
                         "The shadows walls, ledges and monsters throw in the flashlight stay hard but break into a coarse dither at the edge: "
                         "a pixel where the wall meets its shadow, wider the farther the shadow falls behind it.",hasFlashlight),
@@ -605,6 +608,10 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                         "How bright the world's own light is: 1.00 is DOOM's light levels, lower is darker, for a moodier, more "
                         "PlayStation-like dark. Lamps, sunlight through windows, muzzle flashes and the flashlight shine as before, "
                         "so lit spots stand out more against the dark. 0: only those light anything; the rest is black."),
+                    check("light_diminishing","DOOM distance darkening",&s.lightDiminishing,
+                        "Light falls off with distance as in DOOM's own renderer, in its 32 whole steps: up close a room is lit full, "
+                        "further off it sinks into the dark, a dim room within a few metres, a bright one hardly at all. Off: the gentle, "
+                        "even fade of the 3D renderer."),
                     check("ps1_dither","PS1 dithering",&s.ps1Dither,
                         "The colours cut to the PlayStation's 15 bits through its fine 4x4 dither pattern, which breaks smooth "
                         "shading and fog into a grain. The pattern sits on the render's pixels, so it is coarser at lower "
@@ -657,7 +664,42 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                         [](const Settings &d){return d.ps1PickupFlash!=0;}),
                     check("ps1_damage_flash","PS1 damage flash",&s.ps1DamageFlash,
                         "The flash from taking damage, and the radiation suit's green, tint only the 3D view and your weapon, as on the "
-                        "PlayStation. Off: the whole screen flashes, as on PC.")}}}},
+                        "PlayStation. Off: the whole screen flashes, as on PC."),
+                    check("ps1_spectres","PS1 spectres",&s.ps1Spectres,
+                        "Spectres are lit like any other monster and added faintly over what is behind them, a glowing ghost, as "
+                        "the PlayStation drew them. Off: DOOM's dark shimmering shadow."),
+                    check("lit_props","Lamps lit by the room",&s.litProps,
+                        "Lamps, candles, torches and other glowing decorations are lit by the room like everything else; only their light, flame or glowing parts stay at full brightness. Off: the whole sprite is fullbright, as in DOOM."),
+                    check("flicker_follows_bake","Lamp flicker follows soft shadows",&s.flickerFollowsBake,
+                        "A torch's or lamp's flicker brightens and dims only where its baked light reaches, so it keeps the baked light's soft "
+                        "shadow edges. Off: the flicker throws a sharp shadow of its own, which can show as a hard pulsing line on the floor."),
+                    check("flats_one_sided","Glow stays below ledges",&s.flatsOneSided,
+                        "Baked light from below a floor doesn't light it: a sunken slime or lava pit lights its own walls, not a strip along "
+                        "the edge of the walkway above it. Changing it re-bakes the level's lights."),
+                    check("blur_weapon","Invisibility: weapon shimmers",&s.blurWeapon,
+                        "With partial invisibility your weapon and hands are see-through and shimmer, as a spectre does."),
+                    check("blur_face","Invisibility: face shimmers",&s.blurFace,
+                        "With partial invisibility the status bar's face shimmers see-through too."),
+                    check("blur_stealth","Invisibility: no shadow, quiet steps",&s.blurStealth,
+                        "With partial invisibility you cast no shadow of your own and your footsteps are quieter."),
+                    check("blur_warning","Invisibility: warning flicker",&s.blurWarning,
+                        "The shimmer flickers on and off in the last seconds before partial invisibility wears off, as DOOM's own power-up warnings do."),
+                    choice("visor_style","Light visor: style",&s.visorStyle,{"Full bright (DOOM)","Night vision, green","Night vision, colour","Night vision, green with hazards in colour","Night vision, hybrid","Night vision, digital sensor"},{0,1,2,3,4,5},
+                        "Full bright: everything lit as in DOOM. Night vision: the world keeps its own light, shadows and fog, amplified: the dark lifted a long way, the lit a little, darker toward the goggles' edge."),
+                    slider("visor_gain","Light visor: amplification",&s.visorGain,1,10,0.5,
+                        "Night vision: how strongly it amplifies the light. Low keeps the dark dark; high shows nearly everything, still shaded."),
+                    check("visor_smart_exposure","Light visor: smart exposure",&s.visorSmartExposure,
+                        "Night vision adapts to the light in a quarter of a second: it turns its gain down in a bright place, and bright lights ease off short of full instead of clipping, so their detail stays visible."),
+                    slider("visor_shadow_lift","Light visor: see into shadows",&s.visorShadowLift,0,1,0.05,
+                        "Night vision: how far it sees into shade and shadows: ambient occlusion and contact shading in corners and under ledges, the sun's shadows, the shade of seeing less sky, and the shadows things cast. 0 keeps them as dark as without the visor."),
+                    choice("visor_noise","Light visor: static",&s.visorNoise,{"Off","Everywhere","In the dark"},{0,1,2},
+                        "With the light amplification visor the picture grains: whole Doom pixels a little lighter or darker, changing all the time, as an amplified image. In the dark: strong where it was dark, faint where it was lit anyway."),
+                    check("visor_warning","Light visor: warning flicker",&s.visorWarning,
+                        "The light amplification visor flickers in its last seconds before it runs out, as in DOOM. Off: it stays on steadily to the end."),
+                    check("psx_nightmares","PS1 Nightmare Spectres",&s.psxNightmares,
+                        "The Nightmare Spectres of the PlayStation version, where it placed them: some Demons and Spectres become "
+                        "one, and a few more stand where the PC maps have none. They darken what is behind them and take twice the "
+                        "damage to kill. Changes play; takes effect from the next level. Not in netgames or demos.")}}}},
             {"Weapon",{
                 {"Weapon",{
                     check("weapons_2","Weapons 2.0",&s.weapons2,
@@ -703,6 +745,14 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                     slider("flash_variety","Muzzle flash variety",&s.flashVariety,0,2,0.05,
                         "How much the flames differ from shot to shot. 0 none, 1.00 the default, 2.00 a lot.",
                         [](const Settings &d){return d.weaponLighting!=0&&d.weapons2!=0&&d.variedFlashes!=0;}),
+                    check("bloody_chainsaw","Bloody chainsaw",&s.bloodyChainsaw,
+                        "The chainsaw takes the blood of what it cuts, more the longer it saws, in that monster's blood: wet and "
+                        "shining at first, a drop falling off now and then, then dried darker, and after a while it wears off. "
+                        "A new level or dying cleans it.",
+                        [](const Settings &d){return d.weaponLighting!=0&&d.weapons2!=0;}),
+                    slider("saw_blood_minutes","Bloody chainsaw: lasts",&s.sawBloodMinutes,0.5,10,0.5,
+                        "How many minutes its dried blood takes to wear off once it stops cutting. 3 the default.",
+                        [](const Settings &d){return d.weaponLighting!=0&&d.weapons2!=0&&d.bloodyChainsaw!=0;}),
                     slider("pistol_light_strength","Pistol light: strength",&s.pistolLightStrength,0,3,0.05,
                         "How bright the pistol's muzzle flash is on the gun and hand as it fires, strongest at the muzzle and "
                         "fading down the gun. 1.00 the default, 0 none.",

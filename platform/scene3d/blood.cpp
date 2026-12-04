@@ -232,6 +232,13 @@ static void placeSplats(float x,float y,float z,float dx,float dy,int damage,int
     bloodWallSplat(hit,x+dx*hit.t,y+dy*hit.t,sz,randomRange(16,26),1,now+hit.t/400,BLOOD_SPLAT,false,tint);
 }
 void bloodHit(mobj_t *target,mobj_t *shooter,fixed_t fx,fixed_t fy,fixed_t fz,fixed_t fdx,fixed_t fdy,fixed_t slope,int damage) {
+    // The displayed player's chainsaw cutting something that bleeds (saw_blood.cpp):
+    // its spray in the monster's own pixel size, at the distance of its sprite:
+    // as near as the two can stand, where a sawed monster ends up (it is cut from
+    // a little further, then comes on).
+    if(shooter&&shooter->player==&players[displayplayer]&&heldWeaponIs("SAWG"))
+        sawBloodHit(bloodTint(target),std::min(std::hypot(units(target->x-shooter->x),units(target->y-shooter->y)),
+            units(target->radius+shooter->radius)+4),damage);
     shotThrough(target,fx,fy,fz,fdx,fdy,damage);
     bodyHit(target,fx,fy,fz,fdx,fdy,damage);
     woundHit(target,fx,fy,fz,fdx,fdy,slope,damage,shooter);

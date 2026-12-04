@@ -18,7 +18,7 @@ FlashSet flashes;
 FogLights fogLights;
 std::vector<LightBlocker> lightBlockers;
 std::unordered_map<int,Image> images;
-std::map<int,std::vector<Vertex>> batches,shadowBatches,decalBatches,mirrorBatches;
+std::map<int,std::vector<Vertex>> batches,shadowBatches,decalBatches,mirrorBatches,spectreBatches,nightmareBatches;
 std::vector<Vertex> mistVertices,particleVertices,glowVertices,crestVertices,heatVertices,skyVertices,shaftVertices;
 GpuTextureRef seamTexture,contactTexture,cloudTexture,wallBakeTexture,flatLightTexture,causticTexture,causticPattern,shoreTexture;
 GpuTextureRef wallDirectionTexture,flatDirectionTexture;
@@ -110,6 +110,9 @@ static void beforeTic() {
     uint64_t ticStart=statsTiming?SDL_GetTicksNS():0;   // DERP's share of the tic (the FPS readout)
     followCarry();
     renderViewPlace(players[displayplayer]);
+    // Invisible (blur sphere): your own steps quieter.
+    I_SetFootstepVolume(settings.footstepVolume*(settings.blurStealth&&players[displayplayer].powers[pw_invisibility]>0?0.35f:1.0f));
+    if(automapactive)markSeenWithMap(players[displayplayer]);
     mobj_t *mo=players[displayplayer].mo;
     oldEye[0]=units(mo->x);oldEye[1]=units(mo->y);oldEye[2]=units(players[displayplayer].viewz);
     oldYaw=(float)(mo->angle*(2.0*doomPi/4294967296.0));oldAngle=mo->angle;ticSaved=true;
@@ -171,6 +174,7 @@ void applySettings() {
     movemomentum=settings.moveMomentum;movebob=settings.moveBob;
     movebobrate=settings.moveBobRate;moveturnramp=settings.moveTurnRamp;
     ps1title=settings.ps1Title!=0;
+    psxnightmares=settings.psxNightmares!=0;
     ps1screens=settings.accelerated&&settings.ps1Title&&settings.ps1Menu&&ps1ArtPresent();
     ps1firespeed=settings.ps1FireSpeed;
     hu_ps1messages=settings.ps1MessagePosition!=0;
@@ -397,6 +401,14 @@ FrameView prepareFrame(int w,int h) {
     // A carried torch's colormap (Game_Torch) becomes real light (lights.cpp).
     float torchFlame;
     camera.effects[2]=Game_Torch(&torchFlame)?0:players[displayplayer].fixedcolormap;
+    // The light amplification visor without its last seconds' flicker (F4: visor warning off).
+    if(!settings.visorWarning&&camera.effects[2]==0&&!players[displayplayer].powers[pw_invulnerability]&&players[displayplayer].powers[pw_infrared]>0&&!Game_Torch(&torchFlame))camera.effects[2]=1;
+    // The visor as night vision (F4 Light visor: style; nightvision.glsl): the world
+    // keeps its own light, amplified in the last pass, in place of DOOM's full bright.
+    camera.doomLook[3]=0;
+    if(settings.visorStyle>0&&camera.effects[2]==1){camera.effects[2]=0;camera.doomLook[3]=(float)settings.visorStyle;}
+    camera.nightVision[0]=std::clamp(settings.visorGain,1.0f,10.0f);              // its amplification (nightvision.glsl)
+    camera.nightVision[1]=std::clamp(settings.visorShadowLift,0.0f,1.0f);         // how far it sees into shade and shadows (sector_light.glsl, shadow.frag)
     camera.effects[3]=settings.spriteFilter;camera.materials[0]=settings.emissive;
     unsigned features=(settings.detail?FEATURE_SURFACE_DETAIL:0)|(settings.retroReflections?FEATURE_RETRO_REFLECTIONS:0)|
         (settings.caustics&&causticTexture?FEATURE_CAUSTICS:0)|(settings.texelLight?FEATURE_TEXEL_BAKE:0)|
@@ -412,7 +424,8 @@ FrameView prepareFrame(int w,int h) {
         (settings.detail&&settings.unevenTiles?FEATURE_UNEVEN_TILES:0)|(settings.detail&&settings.unevenWalls?FEATURE_UNEVEN_WALLS:0)|
         (settings.classicFlashlight?FEATURE_CLASSIC_FLASHLIGHT:0)|(settings.stippledShadows?FEATURE_STIPPLED_SHADOWS:0)|
         (settings.glowEdges&&shoreTexture&&causticPattern?FEATURE_GLOW_EDGES:0)|
-        (settings.windowStreaks?FEATURE_WINDOW_STREAKS:0)|(settings.liveReadouts?FEATURE_LIVE_READOUTS:0);
+        (settings.windowStreaks?FEATURE_WINDOW_STREAKS:0)|(settings.liveReadouts?FEATURE_LIVE_READOUTS:0)|
+        (settings.beamDither?FEATURE_BEAM_DITHER:0);
     camera.flashlightTint[3]=(float)features; // see shaders/feature_flags.h
     camera.map[0]=mapOrigin[0];camera.map[1]=mapOrigin[1];camera.map[2]=1/mapCell;
     camera.map[3]=settings.softLight&&seamTexture&&worldPending;
@@ -616,7 +629,7 @@ FrameView prepareFrame(int w,int h) {
         if(skytexture!=tintedSky){skyTint=skyColor();horizon=skyHorizon();tintedSky=skytexture;}
         fireSkyTick();
         camera.phobos[3]=fireSkyImage()?1:0;   // the PS1 fire sky, drawn crisp (sky.frag)
-        camera.levels[1]=settings.faceFlash*(heldWeaponIs("MISG")?1.5f:1.0f);   // the player's own muzzle flash on the relit face (weapon.glsl); the launcher's has no rocket adding to it (lightScreenQuad)
+        camera.levels[1]=settings.faceFlash*(heldWeaponIs("MISG")?1.5f:1.0f)*(invisibleShown()?0.0f:1.0f);   // invisible: no flash on the face   // the player's own muzzle flash on the relit face (weapon.glsl); the launcher's has no rocket adding to it (lightScreenQuad)
         camera.levels[3]=settings.weapons2?1.0f:0.0f;   // Weapons 2.0 (weapon.glsl)
         {   // The blast on the gun's metal (world.frag): the shotgun's, whose black
             // metal takes no other light; the BFG's and the plasma rifle's are
@@ -630,12 +643,17 @@ FrameView prepareFrame(int w,int h) {
             camera.weaponSheen[3]=own?(heldWeaponIs("PISG")||heldWeaponIs("MISG")?0.5f:1.0f):chromeChaingunNow()?-1.0f:0.0f;   // w: a light of its own (weapon.glsl; 0.5 matte: the pistol's and the launcher's flames are ahead of them, pointing away), or -1 the Chrome chaingun (world.frag)
             if(camera.weaponSheen[3]<0){camera.bfgLight[0]=settings.chromeFlash;camera.bfgLight[1]=settings.chromeShine;}
             plasmaVentLight(camera.plasmaVent);
+            sawBloodUniform(camera.sawBlood,camera.sawBloodColor);   // the bloody chainsaw (world.frag)
             if(shotgunPumpingNow())camera.bfgLight[0]=2.5f;   // the shotgun's reload shaded more strongly (world.frag)   // the plasma rifle's glowing vent on the casing round it (weapon.glsl)   // the Chrome chaingun's flash and shine (world.frag)
         }
         camera.levels[2]=settings.weapons2&&settings.weaponMaterials?settings.weaponMetalShine:-1.0f;   // the relit weapon's materials (weapon.glsl)
         for(int c=0;c<3;++c)camera.weaponGlow[c]=weaponGlowColor[c];   // last frame's: the weapon's probe runs after this
         camera.weaponGlow[3]=settings.faceEars?settings.faceEarsStrength:0.0f;   // the relit face's ears (world.frag)
         camera.faceEyes[0]=settings.godEyes?settings.godEyesBright:0;camera.faceEyes[1]=settings.godEyesLight;camera.faceEyes[2]=settings.godEyesSize;camera.faceEyes[3]=settings.godEyesFalloff;   // the god face's eyes (world.frag)
+        camera.lampLook[0]=settings.flickerFollowsBake?1.0f:0.0f;   // lamps' flicker shadowed by the bake (world/surface_light.glsl)
+        camera.doomLook[0]=settings.lightDiminishing?1.0f:0.0f;   // DOOM's distance darkening (world.frag)
+        camera.doomLook[1]=settings.ps1Spectres?1.0f:0.0f;       // PS1 spectres (world.frag)
+        camera.doomLook[2]=(float)settings.visorNoise;        // the visor's static (world.frag)
         camera.levels[0]=std::max(settings.lightLevel,0.0001f);   // never 0: 0 there means unscaled   // the sectors' light levels scaled (world.frag)
         for(int c=0;c<3;++c)camera.fx[1+c]=skyTint[c];
         // Outdoor haze in the sky's horizon color (Game_Sun), with the fog.
@@ -789,6 +807,28 @@ void saveScreenshot(const void *bgra,int width,int height,int stride) {
     }
     bool saved=surface&&SDL_SavePNG(surface,output);SDL_DestroySurface(surface);
     if(!test) players[consoleplayer].message=(char*)(saved?"SCREENSHOT SAVED":"SCREENSHOT FAILED");
+    // Play-testing: every screenshot taken in a level also notes where it was
+    // taken in playtest.log (the save folder), with the line to come back
+    // there (-warp ... -renderview x y angle pitch) and what the weather does there.
+    if(!test&&saved&&gamestate==GS_LEVEL&&players[displayplayer].mo) {
+        if(FILE *log=fopen("playtest.log","a")) {
+            const mobj_t *mo=players[displayplayer].mo;
+            const sector_t *sector=mo->subsector->sector;
+            char map[9];levelMapName(map);
+            bool numbered=map[0]=='M';
+            static const char *kinds[]={"none","rain","snow","nukage","sand","ash","fog","dry ice"};
+            Weather kind=falling();
+            float x=units(mo->x),y=units(mo->y),angle=(float)mo->angle*360.0f/4294967296.0f,look=pitch*180/doomPi;
+            time_t now=time(nullptr);char when[32];strftime(when,sizeof when,"%Y-%m-%d %H:%M:%S",localtime(&now));
+            fprintf(log,"%s  %s  skill %d  x %.0f y %.0f angle %.0f pitch %.0f  sector %d%s  weather %s %.2f  %s\n"
+                        "    -warp %s -skill %d -renderview %.0f %.0f %.0f %.0f\n",
+                when,map,gameskill+1,x,y,angle,look,(int)(sector-sectors),sector->ceilingpic==skyflatnum?" (sky)":"",
+                kind>=0&&kind<(int)(sizeof kinds/sizeof kinds[0])?kinds[kind]:"?",levelMood().rainAmount,output,
+                numbered?std::to_string(gamemap).c_str():(std::to_string(gameepisode)+" "+std::to_string(gamemap)).c_str(),
+                gameskill+1,x,y,angle,look);
+            fclose(log);
+        }
+    }
     fprintf(stderr,"Screenshot %s: %s (%dx%d).\n",saved?"saved":"failed",output,width,height);
     if(test) {if(!saved)I_Error((char*)"Render check could not save image");I_Quit();}
 }

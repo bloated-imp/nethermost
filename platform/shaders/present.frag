@@ -60,6 +60,7 @@ vec3 glitch(vec3 color) {
 #include "overlay_cover.glsl"
 #include "rush.glsl"
 #include "eyes.glsl"
+#include "nightvision.glsl"
 // PS1 dithering: the PlayStation drew into a 15-bit framebuffer through a 4x4
 // ordered dither, each 8-bit channel offset by -4 to +3 by its pixel's place and
 // cut to 5 bits. On the render's own pixels, so at 240p it is as coarse as theirs.
@@ -100,6 +101,15 @@ void main() {
         // Screen-like additive glow retains detail without clipping to white.
         vec3 glow=textureLod(bloom,vUV,0.0).rgb*(1.0-coverage)*0.8;
         color.rgb=1.0-(1.0-color.rgb)*exp(-glow*vBloomKept);
+    }
+    // The light amplification visor as night vision (nightvision.glsl): the view
+    // amplified and grained, darker toward the goggles' edge in whole Doom pixels.
+    if(c.doomLook.w>0.0) {
+        vec2 size=vec2(textureSize(image,0));
+        ivec2 pixel=ivec2(floor(vUV*size/max(c.fx2.x,1.0)));
+        color.rgb=nightVision(color.rgb,pixel,true);
+        vec2 edge=((vec2(pixel)+0.5)*max(c.fx2.x,1.0)/size-0.5)*vec2(2.0,1.6);
+        color.rgb*=1.0-0.75*smoothstep(0.7,1.35,length(edge));
     }
     if(c.phobos.z>0.0) color.rgb=visorFrost(color.rgb);
     if(c.rush.w>0.0) color.rgb=rush(color.rgb,uv);

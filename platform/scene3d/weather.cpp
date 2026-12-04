@@ -29,6 +29,7 @@ const WeatherKind dryWeather={"dry",4.5f,6,8,false,dryGround,nullptr,nullptr};
 // DERPINFO, else the authored episode's look, as the player's temperature
 // and wind let it: climate.cpp), then one choice per kind from Rain on.
 Weather falling() {
+    levelMood();   // the level's weather settled first (the stock maps' table: map.cpp)
     if(Game_Phobos()) return WEATHER_NONE;   // no air on Phobos: nothing falls from its sky
     if(!levelSky) return WEATHER_NONE;       // no sky, no outside (the library): no weather
     Weather kind=WEATHER_NONE;
@@ -585,7 +586,8 @@ float skyFallTop(const sector_t &sector,float above) {
 }
 
 void buildWeather(const Uniforms &camera) {
-    if(fallNow<=0.01f||camera.effects[2]!=0||seamCells.empty()||levelSerial!=r_levelserial||!settings.weather) return;
+    // Under the light amplification visor (1) it still falls, lit full; not under invulnerability's colours.
+    if(fallNow<=0.01f||(camera.effects[2]!=0&&camera.effects[2]!=1)||seamCells.empty()||levelSerial!=r_levelserial||!settings.weather) return;
     findOpenSkyTops();
     if(const auto build=weatherKind(falling()).build) build(camera);
     buildDrafts(camera);   // and what the drafts carry in through the buildings
@@ -601,7 +603,9 @@ void buildWeather(const Uniforms &camera) {
 // the rain falling into it over to its own color, by its share of the
 // light there, and brightens it a little in that color. One lookup a drop.
 std::array<float,3> weatherColor(const sector_t &sector,float x,float y,float z,const std::array<float,3> &albedo) {
-    float light=lighting(&sector),glow[3]={0,0,0};
+    // The sector's light as the walls round it show it: the Light level and the distance darkening (viewedLight).
+    float light=viewCamera.effects[2]==1?1.0f:viewedLight(lighting(&sector),x,y,viewCamera),glow[3]={0,0,0};
+    if(viewCamera.doomLook[3]>0)light=1-std::exp(-viewCamera.nightVision[0]*light);   // night vision: amplified as the walls are (world.frag)
     if(bakedLightsActive&&!flatLightCells.empty()) {
         int cx=std::clamp((int)std::floor((x-mapOrigin[0])/mapCell),0,mapWidth-1);
         int cy=std::clamp((int)std::floor((y-mapOrigin[1])/mapCell),0,mapHeight-1);

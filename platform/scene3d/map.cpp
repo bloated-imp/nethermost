@@ -311,9 +311,50 @@ float sectorHeight(const sector_t *sector,bool ceiling) {
     float old=oldHeights[index][ceiling];
     return old+(now-old)*renderFraction;
 }
+// Nethermost's weather for the stock maps of DOOM and DOOM II
+// (games/doom/stock_weather.h): the save folder's weather.txt, written there
+// from the built-in table the first time so it can be edited without
+// rebuilding. Only for a map of id's own IWAD, and only into the keys the
+// WADs' own DERPINFO left unset, so a mod's still wins.
+#include "../games/doom/stock_weather.h"
+#include "../wad_probe.h"
+// The level's map lump name: MAPxx where the WADs have that one (DOOM II), else ExMy.
+void levelMapName(char name[9]) {
+    snprintf(name,9,"MAP%02d",gamemap);
+    if(W_CheckNumForName(name)<0)snprintf(name,9,"E%dM%d",gameepisode,gamemap);
+}
+static void stockWeather() {
+    if(Game_WadKind()!=DOOM_WAD_DOOM||gameepisode==0)return;
+    char name[9];levelMapName(name);
+    int lump=W_CheckNumForName(name);
+    if(lump<0||lumpinfo[lump].handle!=lumpinfo[0].handle||W_CheckNumForName((char*)"FREEDOOM")>=0)return;
+    static std::string text;static bool loaded=false;
+    if(!loaded) {
+        loaded=true;
+        if(FILE *file=fopen("weather.txt","rb")) {
+            char chunk[4096];size_t n;
+            while((n=fread(chunk,1,sizeof chunk,file))>0)text.append(chunk,n);
+            fclose(file);
+            fprintf(stderr,"Weather: weather.txt in the save folder.\n");
+        } else {
+            text=stock_weather;
+            if((file=fopen("weather.txt","wb"))) {fwrite(text.data(),1,text.size(),file);fclose(file);}
+            fprintf(stderr,"Weather: wrote the built-in table to weather.txt in the save folder.\n");
+        }
+    }
+    derp_map own;DerpInfo_Unset(&own);
+    if(!DerpInfo_Parse(text.data(),text.size(),name,"weather.txt",&own))return;
+    derp_map &map=DerpInfo_Map;
+    if(map.weather<0)map.weather=own.weather;
+    if(map.weatherAmount<0)map.weatherAmount=own.weatherAmount;
+    if(map.wind<0)map.wind=own.wind;
+    if(map.windAmount<0)map.windAmount=own.windAmount;
+    if(map.sun<0) {map.sun=own.sun;map.sunAngle=own.sunAngle;map.sunHeight=own.sunHeight;}
+}
 const game_mood &levelMood() {
     static game_mood mood={1,1,0,0,-1,1,{1,1,1},0};static unsigned serial=~0u;static int authored=-1,phobos=-1,hour=-1,heat=-1,amount=-1;
     if(serial!=r_levelserial||authored!=settings.authored||phobos!=Game_Phobos()||hour!=settings.timeOfDay||heat!=settings.temperature||amount!=settings.fallAmount) {
+        if(serial!=r_levelserial)stockWeather();
         serial=r_levelserial;authored=settings.authored;phobos=Game_Phobos();hour=settings.timeOfDay;heat=settings.temperature;amount=settings.fallAmount;
         mood={1,1,0,0,-1,1,{1,1,1},0};
         // Phobos' look comes with its physics, F4 Authored episodes or not (Game_Mood).
@@ -329,6 +370,16 @@ const game_mood &levelMood() {
         climateMood(mood);
     }
     return mood;
+}
+float viewedLight(float light,float x,float y,const Uniforms &camera) {
+    float level=settings.lightLevel>0?settings.lightLevel:1;
+    float fx=camera.forward[0],fy=camera.forward[1],flat=std::hypot(fx,fy);
+    if(flat<1e-4f){fx=1;fy=0;flat=1;}
+    float depth=std::max(((x-camera.eye[0])*fx+(y-camera.eye[1])*fy)/flat,1.0f);
+    if(!settings.lightDiminishing)return light*std::clamp(1-std::hypot(x-camera.eye[0],y-camera.eye[1])/3200,0.35f,1.0f)*level;
+    float start=(15-std::min(std::floor(light*16),15.0f))*4;
+    float colormap=std::clamp(std::floor(start-1280/depth),0.0f,31.0f);
+    return (32-colormap)/32*level;
 }
 float lighting(const sector_t *sector,bool bright) {
     if(bright) return 1;

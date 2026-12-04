@@ -67,8 +67,8 @@ struct Vertex { float x,y,z,u,v,light; unsigned mode; float red=0,green=0,blue=0
 // farFog, farFogRange: a distance fog as in Turok (DERPINFO farfog): colour (rgb), on (w); clear to range.x, solid from range.y.
 // rush: the fall's smear (rush.cpp, rush.glsl): the point it falls toward in screen uv, homogeneous (xyz), how hard (w).
 // eyes: the player's (eyes.cpp): lids closed (x, 0-1), dark (y, 0-1).
-struct Uniforms { float eye[4],right[4],forward[4],up[4],projection[4],effects[4],materials[4],flashlightTint[4],fog[4],map[4],water[4],sun[4],bake[4],fx[4],fx2[4],texFilter[4],outdoor[4],haze[4],mood[4],weather[4],phobos[4],weatherTint[4],fallColor[4],settleColor[4],bank[4],bankColor[4],climate[4],beam[4],beamAim[4],beamLight[4],farFog[4],farFogRange[4],flicker[4][4],clearing[8][4],rush[4],eyes[4],levels[4],weaponGlow[4],faceEyes[4],weaponSheen[4],bfgLight[4],plasmaVent[4]; };
-static_assert(sizeof(Vertex)==68&&sizeof(Uniforms)==832,"Shader buffer layout");
+struct Uniforms { float eye[4],right[4],forward[4],up[4],projection[4],effects[4],materials[4],flashlightTint[4],fog[4],map[4],water[4],sun[4],bake[4],fx[4],fx2[4],texFilter[4],outdoor[4],haze[4],mood[4],weather[4],phobos[4],weatherTint[4],fallColor[4],settleColor[4],bank[4],bankColor[4],climate[4],beam[4],beamAim[4],beamLight[4],farFog[4],farFogRange[4],flicker[4][4],clearing[8][4],rush[4],eyes[4],levels[4],weaponGlow[4],faceEyes[4],weaponSheen[4],bfgLight[4],plasmaVent[4],sawBlood[4],sawBloodColor[4],doomLook[4],nightVision[4],lampLook[4]; };
+static_assert(sizeof(Vertex)==68&&sizeof(Uniforms)==912,"Shader buffer layout");
 using Flash=doom_flash_t;
 // 63 lights keep the FlashSet uniform block under 4 KB and fit the 64-bit light masks.
 constexpr unsigned maxLights=63;
@@ -91,6 +91,30 @@ struct Settings {
     int ps1Title=1; // The title page as on the PlayStation: fire, the DOOM logo rising behind it (f_firetitle.c).
     int ps1Menu=1; // With ps1Title: the PlayStation's title, and its background behind the menus, from the art in hud/ (scene3d/ps1_screen.cpp).
     float ps1FireSpeed=1; // That title's fire against the PlayStation's 30 updates a second.
+    int lightDiminishing=1; // DOOM's distance darkening (world.frag, c.doomLook.x): light falls off with distance in its 32 steps, dark rooms sooner.
+    int ps1Spectres=1;
+    int psxNightmares=1;
+    // Partial invisibility (blur sphere): the weapon and the status bar's face shimmer
+    // as a spectre does, your shadow goes and your steps are quieter; warning: they
+    // flicker in its last seconds, as DOOM's own warnings do.
+    int blurWeapon=1,blurFace=1,blurStealth=1,blurWarning=1;
+    // Light amplification visor: a static of whole Doom pixels; warning: it
+    // flickers in its last seconds, as in DOOM (off: steady to the end).
+    // visorNoise: 0 off, 1 everywhere alike, 2 mostly in the dark (faint where it was lit).
+    // visorStyle: 0 DOOM's full bright; night vision: 1 green, 2 natural colour, 3 green
+    // with hazards in colour, 4 hybrid (colour and green), 5 digital sensor.
+    int visorNoise=2,visorWarning=1,visorStyle=1;
+    // Lamps, candles, torches and other glowing props lit by the room, only their
+    // glowing texels at full brightness (DOOM draws their whole frame fullbright).
+    int litProps=1;
+    // A lamp's flicker follows its baked light, soft shadows and all, instead of
+    // throwing a sharp shadow of its own (world/surface_light.glsl).
+    int flickerFollowsBake=1;
+    // Baked lights below a floor (or above a ceiling) don't light it (baked_lighting.h); changing it re-bakes the lights.
+    int flatsOneSided=1;
+    float visorShadowLift=0.75f;   // night vision: how far it sees into shade and shadows (0-1)
+    float visorGain=5.0f;          // night vision: its amplification (1-10)
+    int visorSmartExposure=1;      // night vision turns its gain down in bright places and keeps lights' detail // The PS1's Nightmare Spectres (p_nightmare.c): some Demons and Spectres, and a few new, darkening and twice as tough. // Spectres half see-through, lit as any monster, as on the PlayStation; 0 DOOM's dark shimmer.
     float lightLevel=1; // The sectors' own light levels scaled by this (world.frag, c.levels.x): below 1 the world is darker; lamps, flashes and the flashlight keep theirs.
     float faceFlash=1; // How strongly the player's own muzzle flash lights the relit face (0-2).
     int weapons2=1; // Weapons 2.0: the master switch for the relit weapon's newer lighting. Off: as it was before them.
@@ -116,6 +140,8 @@ struct Settings {
     float plasmaLightFalloff=1.3f;
     int variedFlashes=1; // Each shot's muzzle flame a shape and size of its own (the pistol so far); 0 the original every time.
     float flashVariety=1; // How much they vary (0 none, 1 the default, 2 a lot).
+    int bloodyChainsaw=1; // The chainsaw takes the blood of what it cuts: wet, then drying, then wearing off (saw_blood.cpp).
+    float sawBloodMinutes=3; // How long its dried blood takes to wear off, in minutes.
     float pistolLightStrength=1;
     float launcherLightStrength=1; // The rocket launcher's flame on its front while it fires (0 none, 1 the default). // The pistol's muzzle flash on the gun and hand while it fires (0 none, 1 the default).
     float plasmaVentGlow=1; // The plasma rifle's lit vent glowing blue on the gun round it (0 none, 1 the default).
@@ -195,6 +221,7 @@ struct Settings {
     int hitFlinch=1; // Living monsters flinch from hits, leaning with the push.
     float bodyMotionStrength=1; // How far death reactions and flinches throw the body (0.5-3).
     int flashlightShadows=1; // Things in the flashlight beam cast their silhouette on the wall behind.
+    int beamDither=0; // The flashlight's light steps meet in an ordered dither on the texels.
     int classicFlashlight=1; // A shorter, warmer beam that raises light in steps to a little past full brightness, never further.
     int stippledShadows=1; // The flashlight's shadow edges, from walls and things, break into an ordered-dither stipple instead of a clean line.
     int softShotShadows=1; // Shots, projectiles and barrels light from a small body: shadow edges step per texel and soften into a dither.
@@ -307,6 +334,8 @@ extern std::vector<LightBlocker> lightBlockers;
 /* Texture keys: wall index >=0, WAD lump = -1-lump. */
 extern std::unordered_map<int,Image> images;
 extern std::map<int,std::vector<Vertex>> batches,shadowBatches,decalBatches;
+// PS1 spectres (geometry.cpp, drawWorld): faintly added, and Nightmare Spectres taken away.
+extern std::map<int,std::vector<Vertex>> spectreBatches,nightmareBatches;
 // The sprites of the glass mirror pass, seen from the mirrored eye, the
 // player's own included (addThing in scene3d/geometry.cpp).
 extern std::map<int,std::vector<Vertex>> mirrorBatches;

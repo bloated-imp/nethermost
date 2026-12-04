@@ -43,6 +43,7 @@ extern double movewalk, moverun, moveturn, movemomentum, movebob, movebobrate, m
 boolean P_MoveTuning(void);
 extern boolean hu_ps1messages;   // messages just above the status bar (hu_stuff.h)
 extern boolean ps1title;   // the PlayStation-style title (f_firetitle.h)
+extern boolean psxnightmares;   // the PS1's Nightmare Spectres (p_nightmare.h)
 const void *ST_Face(int *x,int *y);   // the status bar's face (st_stuff.h)
 void ST_UseMutedRedText(boolean on);   // the game's red text in the pack's reds, or DOOM's own (st_stuff.h)
 void ST_UseStatusBarPack(boolean on);   // a hud folder's status bar WAD or the game's own (st_stuff.h)
@@ -216,6 +217,24 @@ float sectorHeight(const sector_t *sector,bool ceiling);
 // outdoor light, sun, window light turned round, rain and its angle.
 const game_mood &levelMood();
 float lighting(const sector_t *sector,bool bright=false);
+// A sector light at (x, y) as the world's surfaces show it (world.frag): the
+// Light level, and DOOM's distance darkening or the renderer's own fade (map.cpp).
+float viewedLight(float light,float x,float y,const Uniforms &camera);
+// This frame's view (geometry), for what is lit away from it: weather particles (weatherColor).
+extern Uniforms viewCamera;
+// Partial invisibility showing on the displayed player now (blur sphere effects,
+// weapon.cpp): its power on, and not in a flicker of its last seconds.
+bool invisibleShown();
+// A lamp's or other glowing prop's fullbright sprite lump (images.cpp; litProps).
+bool litPropLump(int lump);
+// A prop's flames, from its glowing texels in blobs (images.cpp): each one's
+// tip, across from the sprite's origin (along the view's right) and up from
+// its feet. Embers rise from each (embers.cpp), a candle's light sits there.
+struct FlameSpot {float across,up;};
+const std::vector<FlameSpot> &flameSpots(int lump);
+bool candleProp(int sprite);
+float candleFlicker(const mobj_t &thing,int flame);   // lights.cpp
+void levelMapName(char name[9]);   // the level's map lump, MAPxx or ExMy (map.cpp)
 
 // book_view.cpp: the library's book aimed at, outlined (the page: I_Render3DPageDraw)
 void buildBookAim(const Uniforms &camera);
@@ -413,6 +432,13 @@ bool heldWeaponIs(const char *sprite);
 bool chromeChaingunNow();
 bool shotgunPumpingNow();
 float variedFlashLight();
+// The bloody chainsaw (saw_blood.cpp).
+void markSeenWithMap(const player_t &player);   // the automap's seen walls while it hides the view (geometry.cpp)
+bool bloodyChainsaw();
+void sawBloodHit(int bleeds,float distance,int damage);
+const std::vector<byte> &sawBloodMap(int lump);
+void sawBloodUniform(float blood[4],float color[4]);
+void sawBloodDrops(std::vector<SpriteDraw> &draws,int lump,float x,float y,float light,float projectionX,float projectionY);
 bool plasmaVentLight(float vent[4]);
 bool gunBlastLight(float color[3],float shape[4]);
 void sparkFlash(float x,float y,float z,float radius,float strength,const std::array<float,3> &color);

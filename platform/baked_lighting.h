@@ -218,6 +218,14 @@ inline float sunVisibility(const BakeMap &map,int sector,float x,float y,float z
 // light shining out into the night). Returns the amount added (before
 // color); direction, if given, receives the unit vector toward the light
 // when it reaches the point.
+// Floors and ceilings take no light from behind them (settings.flatsOneSided,
+// set before each bake): a glowing pit's lights, lifted just above its liquid
+// but still below the walkway round it, light the pit, not the walkway's edge.
+// Walls keep the soft facing that lets a near glow light its own wall.
+inline bool bakeFlatsOneSided=true;
+inline bool bakeBehindFlat(const float normal[3],const float toward[3]) {
+    return bakeFlatsOneSided&&normal&&std::fabs(normal[2])>0.5f&&normal[0]*toward[0]+normal[1]*toward[1]+normal[2]*toward[2]<=0;
+}
 struct BakeLight { float x,y,z,radius,strength,directionality; float color[3]; float extent=0,nx=0,ny=0,beam=0; };
 inline float addBakedLight(const BakeMap &map,const BakeLight &light,int sector,float x,float y,float z,const float normal[3],float out[3],float *direction=nullptr) {
     float d[3]={light.x-x,light.y-y,light.z-z};
@@ -233,6 +241,7 @@ inline float addBakedLight(const BakeMap &map,const BakeLight &light,int sector,
     if(distance>0.001f) {
         for(float &c:d)c/=distance;
         if(normal)facing=1+light.directionality*(std::max(0.0f,normal[0]*d[0]+normal[1]*d[1]+normal[2]*d[2])-1);
+        if(bakeBehindFlat(normal,d))return 0;
         if(amount*facing<1/512.0f)return 0;
         // Stop just short of the light so its own surface never blocks it.
         if(light.extent<=0) {if(!traceRay(map,sector,x,y,z,d,distance-0.5f,SkyCeiling::open))return 0;}
@@ -309,6 +318,7 @@ inline float addBakedArea(const BakeMap &map,const BakeArea &area,int sector,flo
         if(distance>0.001f) {
             for(float &c:d)c/=distance;
             if(normal)facing=1+area.directionality*(std::max(0.0f,normal[0]*d[0]+normal[1]*d[1]+normal[2]*d[2])-1);
+            if(bakeBehindFlat(normal,d))return 0;
             if(amount*facing<1/512.0f)continue;
             float tz=area.z+(area.ceiling?-1:1)*std::max(area.clearance,areaLift);
             float v[3]={tx-x,ty-y,tz-z},length=std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);

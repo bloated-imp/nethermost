@@ -29,5 +29,6 @@
 #define FEATURE_GLOW_EDGES         2097152u // glowing liquids paint their edge strip on the walls they meet
 #define FEATURE_WINDOW_STREAKS     4194304u // rain streaks under windows (world/wear.glsl)
 #define FEATURE_LIVE_READOUTS      8388608u // LED readouts in computer textures switch their lamps
+#define FEATURE_BEAM_DITHER        16777216u // the flashlight's steps meet in an ordered dither on the texels
 
 #endif

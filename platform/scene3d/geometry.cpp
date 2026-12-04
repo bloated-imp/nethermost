@@ -321,6 +321,40 @@ static void cullHidden(const Uniforms &camera,bool allSides) {
         }
     }
 }
+// The automap draws only the walls the player has seen (ML_MAPPED, am_map.c).
+// DOOM's own renderer marked each wall as it drew it (r_segs.c), and this one
+// never runs it, so the map stayed empty: here the walls round the leaves the
+// eye can see are marked, once a tic, from the player's own view only (not a
+// mirror's or a probe's). While the automap is up the view is not drawn at
+// all: markSeenWithMap marks them from where the player stands and looks.
+static float seenProjection[2]={1,1.6f};
+static void markSeenLines(const Uniforms &camera,bool allSides,bool fresh=false) {
+    static int lastTic=-1;static unsigned lastLevel=~0u;
+    if(allSides||(gametic==lastTic&&r_levelserial==lastLevel)||!numsubsectors)return;
+    lastTic=gametic;lastLevel=r_levelserial;
+    if(!fresh){seenProjection[0]=camera.projection[0];seenProjection[1]=camera.projection[1];}
+    static std::vector<char> every,seen;
+    const std::vector<char> *leaves=&shownLeaves;
+    if(fresh||shownLeaves.size()!=(size_t)numsubsectors) {
+        every.assign(numsubsectors,1);seen.assign(numsubsectors,0);
+        visibleLeaves(camera,every,seen);leaves=&seen;
+    }
+    for(int leaf=0;leaf<numsubsectors;++leaf) {
+        if(!(*leaves)[leaf])continue;
+        const subsector_t &sub=subsectors[leaf];
+        for(int i=0;i<sub.numlines;++i)if(segs[sub.firstline+i].linedef)segs[sub.firstline+i].linedef->flags|=ML_MAPPED;
+    }
+}
+void markSeenWithMap(const player_t &player) {
+    if(!player.mo||!numsubsectors)return;
+    Uniforms camera={};
+    float yaw=(float)player.mo->angle*(float)(2*doomPi/4294967296.0);
+    camera.eye[0]=units(player.mo->x);camera.eye[1]=units(player.mo->y);camera.eye[2]=units(player.viewz);
+    camera.forward[0]=std::cos(yaw);camera.forward[1]=std::sin(yaw);
+    camera.right[0]=std::sin(yaw);camera.right[1]=-std::cos(yaw);camera.up[2]=1;
+    camera.projection[0]=seenProjection[0];camera.projection[1]=seenProjection[1];
+    markSeenLines(camera,false,true);
+}
 // The nearest reflective liquid below the eye that it can see sets this
 // frame's mirror plane (visibleLeaves).
 static void findReflection(const Uniforms &camera) {
@@ -681,24 +715,45 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     // Ragdolls cast from their current card below, after its image has been drawn.
     bool ragdoll=death.ragdoll!=nullptr;
     if(!self&&!ragdoll&&!figure)addEnemyShadow(*thing,image,lump,flipped(rotation),x,y,z,camera);
-    if(!self&&!ragdoll&&beam&&!(thing->flags&(MF_MISSILE|MF_NOBLOCKMAP|MF_SPECIAL))&&(thing->flags&(MF_SOLID|MF_SHOOTABLE))&&!(death.frame&FF_FULLBRIGHT))
+    if(!self&&!ragdoll&&beam&&!(thing->flags&(MF_MISSILE|MF_NOBLOCKMAP|MF_SPECIAL|MF_SHADOW))&&(thing->flags&(MF_SOLID|MF_SHOOTABLE))&&!(death.frame&FF_FULLBRIGHT))
         casters.push_back({thing,&image,lump,flipped(rotation),x,y,z,std::hypot(x-camera.eye[0],y-camera.eye[1])});
     std::array<float,3> pulse={},beamLight={};ShadowLight shadowLight={};
     float strongest=dynamicThingLight(thing,x,y,z,pulse,beamLight,shadowLight);
     // Static light at the thing's center; with bake-only lights or the
     // grid its strongest light also competes to cast the shadow.
     StaticSample statics;
-    auto baked=bakedLightAt(x,y,z+units(thing->height)*0.5f,&sectors[i],&statics);
+    // A candle lit by the room (litProps): its own small light sits right on it,
+    // so it takes the baked light from just outside that light's sphere toward
+    // the eye, the room's and other lamps' light without its own.
+    bool candleLit=settings.litProps&&(death.frame&FF_FULLBRIGHT)&&candleProp(thing->sprite)&&
+        !(thing->flags&(MF_COUNTKILL|MF_MISSILE|MF_SPECIAL|MF_SHOOTABLE));
+    float bakedX=x,bakedY=y;const sector_t *bakedSector=&sectors[i];
+    if(candleLit) {
+        BakeLight own=decorationSource(*thing);
+        float dx=camera.eye[0]-x,dy=camera.eye[1]-y,length=std::max(std::hypot(dx,dy),1.0f);
+        bakedX=x+dx/length*(own.radius+8);bakedY=y+dy/length*(own.radius+8);
+        bakedSector=R_PointInSubsector((fixed_t)(bakedX*FRACUNIT),(fixed_t)(bakedY*FRACUNIT))->sector;
+    }
+    auto baked=bakedLightAt(bakedX,bakedY,z+units(thing->height)*0.5f,bakedSector,&statics);
+    // And half of it, as a lamp keeps half of the light round it (below): face-on
+    // a sprite takes it full where the walls beside it take it at a slant.
+    if(candleLit)for(float &c:baked)c*=0.5f;
     ShadowLight fixedLight;
     if(staticShadow(statics,z,fixedLight)&&fixedLight.strength>strongest) {strongest=fixedLight.strength;shadowLight=fixedLight;}
     if(!self&&!ragdoll&&!figure&&strongest>0.025f) addEnemyShadow(*thing,image,lump,flipped(rotation),x,y,z,camera,&shadowLight);
-    float light=lighting(&sectors[i],death.frame&FF_FULLBRIGHT); unsigned mode=MODE_SPRITE|(thing->flags&MF_SHADOW?MODE_FUZZ:0);
+    // A lamp or other glowing prop (F4 Lamps lit by the room): DOOM marks its whole
+    // frame fullbright; lit by the room instead, only its glowing texels glow
+    // (litPropLump and propGlow in images.cpp, through MODE_GLOWING_EYES).
+    bool litProp=settings.litProps&&(death.frame&FF_FULLBRIGHT)&&!(thing->flags&(MF_COUNTKILL|MF_MISSILE|MF_SPECIAL|MF_SHOOTABLE))&&litPropLump(lump);
+    int bright=litProp?0:(death.frame&FF_FULLBRIGHT);
+    float light=lighting(&sectors[i],bright); unsigned mode=MODE_SPRITE|(thing->flags&MF_SHADOW?MODE_FUZZ:0)|(thing->flags&MF_SHADOW&&thing->flags&MF_NIGHTMARE?MODE_NIGHTMARE:0);
     // Per-pixel lighting from silhouette normals (flipped with a mirrored frame, below).
-    if(settings.detail&&!(death.frame&FF_FULLBRIGHT))mode|=MODE_RELIT;
+    if(settings.detail&&!bright&&!litProp)mode|=MODE_RELIT;
     // Airborne blood shines like the floor blood (needs the normals of MODE_RELIT).
     if(settings.bloodShine&&Game_ThingRole(thing->type)==GAME_THING_BLOOD&&(mode&MODE_RELIT))mode|=MODE_WET_SPRITE;
     if(settings.glowingEyes&&(thing->flags&MF_COUNTKILL)&&thing->health>0)mode|=MODE_GLOWING_EYES;
-    if(!(death.frame&FF_FULLBRIGHT))light=sunLightAt(x,y,&sectors[i],flowLightAt(x,y,&sectors[i],seamLightAt(x,y,&sectors[i],light)));
+    if(litProp)mode|=MODE_GLOWING_EYES|MODE_LIT_PROP;   // its glowing texels, and those round them catching their light
+    if(!(bright))light=sunLightAt(x,y,&sectors[i],flowLightAt(x,y,&sectors[i],seamLightAt(x,y,&sectors[i],light)));
     // MODE_SOFT: effect sprites (shots, puffs, fogs) dither out at floors
     // and ceilings and draw in front of walls within half their width.
     bool soft=settings.softSprites&&((thing->flags&MF_MISSILE)||((thing->flags&MF_NOBLOCKMAP)&&(thing->flags&MF_NOGRAVITY)));
@@ -722,14 +777,46 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         for(int c=0;c<3;++c)packedStatics|=(unsigned)std::lround((statics.towards[c]/towards*0.5f+0.5f)*255)<<(8*c);
         packedStatics|=(unsigned)std::lround(std::clamp(towards/statics.amount,0.0f,1.0f)*255)<<24;
     }
-    if(death.frame&FF_FULLBRIGHT) pulse={};
+    // Each flame's flicker in a byte (MODE_LIT_PROP, world.frag): a candle's own
+    // (candleFlicker), steady for other lamps.
+    unsigned flameFlicker=0xFFFFFFFFu;
+    if(litProp&&candleProp(thing->sprite)) {
+        flameFlicker=0;
+        for(int f=0;f<4;++f)flameFlicker|=(unsigned)std::lround(std::clamp(candleFlicker(*thing,f),0.0f,1.0f)*255)<<(8*f);
+    }
+    // A lamp lit by the room: its glow colour and how strongly the texels round
+    // the glow catch it (MODE_LIT_PROP, world.frag; it has no relit statics).
+    if(litProp) {
+        packedStatics=0;
+        for(int c=0;c<3;++c)packedStatics|=(unsigned)std::lround(std::clamp(image.glow[c],0.0f,1.0f)*255)<<(8*c);
+        // Candles' wax is lit by the flame right on it: more than a lamp's casing.
+        packedStatics|=(unsigned)std::lround((candleProp(thing->sprite)?1.0f:0.55f)*255)<<24;
+    }
+    if(bright) pulse={};
+    // A glowing prop is also a light (decorationLight, lights.cpp), dynamic and
+    // baked: point-blank it would light itself far past its surroundings, a
+    // candelabra's gold all orange. Its own light is held to what it gives the
+    // room a lamp's width out toward the eye, and half of that: a sprite takes
+    // light full face-on where a wall beside it takes it at a slant, so at full
+    // it stood out brighter than the light it casts.
+    if(litProp) {
+        float centre=z+units(thing->height)*0.5f;
+        float dx=camera.eye[0]-x,dy=camera.eye[1]-y,length=std::max(std::hypot(dx,dy),1.0f);
+        float out=std::max(units(thing->radius)*2,24.0f),ox=x+dx/length*out,oy=y+dy/length*out;
+        for(unsigned n=0;n<flashes.count;++n) {
+            if(lightSources[n]!=thing||fogOnly[n])continue;
+            float own=flashAt(x,y,centre,flashes.lights[n]),around=flashAt(ox,oy,centre,flashes.lights[n]);
+            float excess=candleLit?own:std::max(0.0f,own-around*0.5f);   // a candle: none of its own (its baked light is from outside it, above)
+            for(int c=0;c<3;++c)pulse[c]=std::max(0.0f,pulse[c]-excess*flashes.lights[n].color[c]);
+        }
+    }
     // A fullbright frame: white, its alpha 0 (sprites read no lamp-tint
     // alpha otherwise) so the F4 Light level leaves it alone (world.frag).
-    unsigned tint=death.frame&FF_FULLBRIGHT?fullbrightTint:packedLampTint(statics,light);
+    unsigned tint=bright?fullbrightTint:packedLampTint(statics,light);
     // MODE_GROUNDED: grounding darkens the feet of things that rest on the floor.
     // Sprites have no sun map, so vSun carries strength and height above floor.
     float lift=units(thing->z-thing->floorz)+(posed?pose.lift:0),grounding=1-lift/32;
-    bool grounded=settings.detail&&grounding>0&&!(death.frame&FF_FULLBRIGHT)&&!soft&&Game_ThingRole(thing->type)!=GAME_THING_BLOOD&&
+    bool grounded=settings.detail&&grounding>0&&!(bright)&&!soft&&Game_ThingRole(thing->type)!=GAME_THING_BLOOD&&
         !(thing->flags&(MF_SHADOW|MF_MISSILE|MF_SPAWNCEILING));
     float tumbleUp[3]={0,0,1};
     bool tumbling=!self&&!ragdoll&&!death.fall.active&&thing->health>0&&Game_Tumble(thing,fraction,tumbleUp);
@@ -754,7 +841,9 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         top-=sink;bottom-=sink;
         float u0=flipped(seen)?image.width:0,u1=flipped(seen)?0:image.width;
         unsigned m=mode|((mode&MODE_RELIT)&&flipped(seen)?MODE_FLIPPED:0);
-        auto &vertices=out[asleep?sleepingKey(lump):spilled!=BLOOD_RED?bloodSpriteKey(lump,spilled):-1-lump];size_t first=vertices.size();
+        // PS1 spectres in the main view take batches of their own (drawWorld blends them).
+        auto &into=&out==&batches&&(m&MODE_FUZZ)&&((m&MODE_NIGHTMARE)||settings.ps1Spectres)?((m&MODE_NIGHTMARE)?nightmareBatches:spectreBatches):out;
+        auto &vertices=into[asleep?sleepingKey(lump):spilled!=BLOOD_RED?bloodSpriteKey(lump,spilled):-1-lump];size_t first=vertices.size();
         if(collar&&!self)woundView(thing,players[displayplayer].mo,image,flipped(seen),x,y,z-sink,top,bottom,rx,ry,posed?&pose:nullptr);
         // Wound holes (wounds.cpp): texels shot through, and their rims.
         std::vector<byte> holes;bool wounded=!self&&woundMask(*thing,image,flipped(seen),rx,ry,holes);
@@ -768,6 +857,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
                 batch[n].mode|=frost;
                 batch[n].red=pulse[0];batch[n].green=pulse[1];batch[n].blue=pulse[2];batch[n].statics=packedStatics;
                 batch[n].lampTint=tint;batch[n].lift=figureLift;
+                if(litProp) {batch[n].lightMask[0]=flameFlicker;batch[n].lightMask[1]=0;}   // MODE_LIT_PROP: its flames' flicker (world.frag)
                 if(grounded) {batch[n].mode|=MODE_GROUNDED;batch[n].sunU=grounding;batch[n].sunV=batch[n].z-z+lift;}
                 if(soft)batch[n].sunU=std::clamp(image.width*0.5f,8.0f,64.0f);
             }
@@ -776,7 +866,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         if(ragdoll) {
             // A ragdoll: its virtual camera's picture on an upright card (ragdoll.cpp), already mirrored.
             if(ragdollCard(*death.ragdoll,fraction,sink,camera.eye,cut,card,bleed)) {
-                auto &batch=out[card.key];size_t from=batch.size();unsigned cm=m&~MODE_FLIPPED;
+                auto &batch=into[card.key];size_t from=batch.size();unsigned cm=m&~MODE_FLIPPED;
                 float l=-card.half*swellWide,r=card.half*swellWide,b=card.top-card.size,t=b+card.size*swellTall,s=(float)card.size;
                 quad(batch,{card.x+rx*l,card.y+ry*l,t,0,0,light,cm},{card.x+rx*r,card.y+ry*r,t,s,0,light,cm},
                      {card.x+rx*r,card.y+ry*r,b,s,s,light,cm},{card.x+rx*l,card.y+ry*l,b,0,s,light,cm});
@@ -838,6 +928,7 @@ static void addFigures(const Uniforms &camera,float fraction,std::vector<Caster>
 static void playerShadow(const Uniforms &camera,float fraction) {
     mobj_t *self=players[displayplayer].mo;
     if(!(settings.playerShadow&&camera.effects[2]==0&&self&&self->sprite>=0&&self->sprite<numsprites))return;
+    if(settings.blurStealth&&players[displayplayer].powers[pw_invisibility]>0)return;   // invisible: no shadow of your own
     float x,y,z;interpolatedPosition(*self,fraction,x,y,z);
     ShadowLight light={};float strongest=0.025f;bool found=false;
     for(unsigned n=0;n<flashes.count;++n) {
@@ -864,10 +955,14 @@ static void playerShadow(const Uniforms &camera,float fraction) {
         addEnemyShadow(*self,lumpImage(lump,false),lump,sf.flip[rotation],x,y,z,camera,&light,true);
     }
 }
+Uniforms viewCamera;
 void geometry(const Uniforms &camera,float fraction) {
+    viewCamera=camera;
     for(auto &batch:batches)batch.second.clear();
     for(auto &batch:shadowBatches)batch.second.clear();
     for(auto &batch:mirrorBatches)batch.second.clear();
+    for(auto &batch:spectreBatches)batch.second.clear();
+    for(auto &batch:nightmareBatches)batch.second.clear();
     surfaceLights.clear();
     std::copy(camera.eye,camera.eye+3,surfaceEye);
     timed(Stat::Lights,[&]{collectFlashes(fraction,camera);collectFlatLights();});
@@ -875,6 +970,7 @@ void geometry(const Uniforms &camera,float fraction) {
         findReflection(camera);
         bool allSides=planGlassCaptures(camera);
         cullHidden(camera,allSides);
+        markSeenLines(camera,allSides);
         skyVertices.clear();
         std::vector<float> skyTop=skyTops(fraction,camera.eye[2]);
         findStoreys(camera);

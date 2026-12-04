@@ -44,6 +44,11 @@ void main() {
     float eyes=(vMode&(MODE_GLOWING_EYES|MODE_FUZZ))==MODE_GLOWING_EYES?eyeGlow(image,vUV)*0.6:0.0;
     float e=sprite?((vMode&MODE_PICKUP)!=0u?0.3:eyes):mix(maskAt(image,vUV,true),blend>0.0?maskAt(nextImage,vUV,true):0.0,blend);
     if(!sprite&&(vMode&MODE_DEAD_GLOW)!=0u) e=0.0; // A shot-out lamp or screen.
+    // A pickup's bloom sinks into the dark with distance too (world.frag), with DOOM's distance darkening.
+    if(sprite&&(vMode&MODE_PICKUP)!=0u&&c.doomLook.x>0.0) {
+        vec2 ahead=length(c.forward.xy)>1e-4?normalize(c.forward.xy):vec2(1.0,0.0);
+        e*=mix(1.0,0.0,smoothstep(192.0,900.0,max(dot(vWorld.xy-c.eye.xy,ahead),1.0)));
+    }
     if(!sprite&&(vMode&MODE_STAINED_GLASS)!=0u) e=0.0; // Stained glass: no bloom, so its shards' glints show.
     if(!sprite) e*=unpackUnorm4x8(vLampTint).a; // A fading sector's lamps (lampGlow).
     // The BFG's green on its gibs blooms as long as it lasts (bfg_melt.cpp).

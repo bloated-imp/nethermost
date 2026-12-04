@@ -50,7 +50,18 @@ void buildEmbers(const Uniforms &camera) {
         if(found==flameWinds.end()||found->second.x!=units(thing->x)||found->second.y!=units(thing->y))
             found=flameWinds.insert_or_assign(thing,windAt(*thing)).first;
         const FlameWind &wind=found->second;
-        uint32_t seed=hash32((uint32_t)(uintptr_t)thing);
+        // From each of its flames (flameSpots: a candelabra's three candles), at the
+        // flame's tip, across the sprite as it faces the eye; else the light's point.
+        const auto &frame=sprites[thing->sprite].spriteframes[thing->frame&FF_FRAMEMASK];
+        const auto &spots=flameSpots(firstspritelump+frame.lump[0]);
+        size_t flames=std::max<size_t>(spots.size(),1);
+        for(size_t f=0;f<flames;++f) {
+        float tipX=flame.x,tipY=flame.y,tipZ=flame.z;
+        if(!spots.empty()) {
+            tipX=units(thing->x)+camera.right[0]*spots[f].across;tipY=units(thing->y)+camera.right[1]*spots[f].across;
+            tipZ=units(thing->z)+spots[f].up+2;   // just above the flame's top texel
+        }
+        uint32_t seed=hash32((uint32_t)(uintptr_t)thing^(uint32_t)f*0x9e3779b9u);
         for(int n=0;n<3;++n) {
             float life=1.6f+0.8f*hashUnit(n,0,seed),clock=now+life*hashUnit(n,1,seed);
             int cycle=(int)std::floor(clock/life);
@@ -58,9 +69,11 @@ void buildEmbers(const Uniforms &camera) {
             uint32_t own=seed^(uint32_t)cycle*2654435761u;
             float rise=20+10*hashUnit(n,2,own),phase=hashUnit(n,3,own)*2*doomPi;
             float push=std::max(0.0f,age-0.15f); // Out of the flame before the wind takes it.
-            float x=flame.x+(hashUnit(n,4,own)-0.5f)*6+3*std::sin(age*2.3f+phase)+wind.east*push*(0.8f+0.4f*hashUnit(n,5,own));
-            float y=flame.y+(hashUnit(n,6,own)-0.5f)*6+3*std::cos(age*1.9f+phase)+wind.north*push*(0.8f+0.4f*hashUnit(n,5,own));
-            float z=flame.z+rise*age-4*age*age;
+            // Out of the flame's tip itself: the sway grows in over the first half second.
+            float sway=3*std::min(1.0f,age*2);
+            float x=tipX+(hashUnit(n,4,own)-0.5f)*(spots.empty()?6:1)+sway*(std::sin(age*2.3f+phase)-std::sin(phase))+wind.east*push*(0.8f+0.4f*hashUnit(n,5,own));
+            float y=tipY+(hashUnit(n,6,own)-0.5f)*(spots.empty()?6:1)+sway*(std::cos(age*1.9f+phase)-std::cos(phase))+wind.north*push*(0.8f+0.4f*hashUnit(n,5,own));
+            float z=tipZ+rise*age-4*age*age;
             int cx=(int)std::floor((x-mapOrigin[0])/mapCell),cy=(int)std::floor((y-mapOrigin[1])/mapCell);
             if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)continue;
             int at=seamCells[(size_t)cy*mapWidth+cx].own;
@@ -72,6 +85,7 @@ void buildEmbers(const Uniforms &camera) {
                 color[c]=hot+(cold[c]-hot)*fade*fade;
             }
             pixelBlock(particleVertices,camera,x,y,z,0.6f,1,color);
+        }
         }
     }
 }

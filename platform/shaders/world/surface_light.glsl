@@ -158,7 +158,12 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
         uint i=word*32u+uint(findLSB(mask[word]));
         mask[word]&=mask[word]-1u;
         float bakedShare=useBake?lights[i].baked:0.0;
-        float amount=flashAtOpen(vWorld,normal,i);
+        // The flashlight's beam (a cone, direction.w>0) is worked out once per
+        // texel, at its middle (texelPoint), as DOOM's renderer would light
+        // whole texels: its rings step along the artwork's own pixels and
+        // hold to the surface, not curve smoothly across them.
+        bool cone=lights[i].direction.w>0.0;
+        float amount=flashAtOpen(cone?texelPoint:vWorld,normal,i);
         if(amount<=0.0) continue;
         // A baked light's copy adds only its bump detail and gloss, mostly
         // too faint to show: bound what it can add without walls in the way
@@ -179,10 +184,39 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
             }
         }
         bool lamp=lights[i].direction.w<0.0;
-        amount=flashShadowed(lamp?texelPoint:vWorld,i,lamp?texelDither:stipple,amount);
+        // A baked light's copy (its flicker and detail) shadowed by its own
+        // bake (c.lampLook.x): the share of the light's unshadowed amount that
+        // the bake holds here, so its edges are the bake's soft ones, not a
+        // sharp line from one point in the flame. Other lights in the bake
+        // only lift it; seen through the light's own colour they lift it little.
+        // Only decorations' copies (directionality 0.75, lights.cpp): glowing
+        // pools and panels are baked from many merged tiles, not as their one
+        // point, so the ratio means nothing for them and their rims would stop nothing.
+        if(bakedShare>0.0&&c.lampLook.x>0.0&&!cone&&lights[i].color.w>0.5) {
+            vec3 hue=lights[i].color.rgb;
+            float open=amount*bakedShare*flashFacing(vWorld,normal,i)*dot(hue,hue);
+            amount*=open>1e-5?saturate(dot(baked.rgb,hue)/open*1.1):0.0;
+        }
+        else amount=flashShadowed(lamp||cone?texelPoint:vWorld,i,lamp?texelDither:stipple,amount);
         if(amount<=0.0) continue;
         amount*=mix(1.0,staticKept,bakedShare);
-        if(classicBeam(i)) beamLight+=lights[i].color.rgb*beamSteps(amount)*flashFacing(vWorld,bumped,i);
+        if(classicBeam(i)) {
+            // Dithered beam (FEATURE_BEAM_DITHER): each step meets the next in a
+            // 4x4 ordered dither laid on the texels, as the PS1 dithered its shading.
+            float stepped=beamSteps(amount);
+            // Only where a texel is at least a screen pixel: smaller, the pattern
+            // turns to shimmering noise or a screen-door grid; there the plain steps.
+            float texelsPerPixel=max(length(duv1),length(duv2));
+            if((uint(c.flashlightTint.w)&FEATURE_BEAM_DITHER)!=0u&&texelsPerPixel<=1.0) {
+                ivec2 q=ivec2(floor(vUV))&3;
+                const float bayer[16]=float[16](0.0,8.0,2.0,10.0,12.0,4.0,14.0,6.0,3.0,11.0,1.0,9.0,15.0,7.0,13.0,5.0);
+                stepped=floor(saturate(amount)*BEAM_STEPS+(bayer[q.y*4+q.x]+0.5)/16.0)/BEAM_STEPS;
+            }
+            // As Doom's light levels, it lifts a surface whatever way it faces:
+            // floors and ceilings the beam only skims take nearly as much as the
+            // wall it meets; a little of the facing stays so the room keeps its shape.
+            beamLight+=lights[i].color.rgb*stepped*mix(1.0,flashFacing(vWorld,bumped,i),0.25);
+        }
         else {
             vec3 added=lights[i].color.rgb*amount*(flashFacing(vWorld,bumped,i)-bakedShare*flashFacing(vWorld,normal,i));
             pulse+=added;addedLight+=max(added,vec3(0));

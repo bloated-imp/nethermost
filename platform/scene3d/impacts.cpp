@@ -27,6 +27,28 @@ void dropOldLevelImpacts() {
 // does not swallow half of it. Given its unlit color, the flashlight beam
 // lights it too. Blocks wholly off screen are dropped before any of that.
 BlockCells crestCells;
+// The atmospheric fog's base (lighting.glsl fogAlong, without the glow round
+// lights) on a particle at p: what of its colour shows through, and the haze
+// added, so particles sink into the fog as the walls behind them do.
+static void fogged(std::array<float,3> &color,const Uniforms &camera,float x,float y,float z) {
+    if(camera.materials[2]<=0||camera.effects[2]!=0)return;
+    float dx=x-camera.eye[0],dy=y-camera.eye[1],dz=z-camera.eye[2],distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+    if(distance<0.01f)return;
+    float density=camera.fog[0],falloff=camera.fog[1],reference=camera.fog[2];
+    float lowest=reference-96,lo=std::min(camera.eye[2],z),hi=std::max(camera.eye[2],z);
+    float below=hi-lo<1e-3f?(lo<lowest?1.0f:0.0f):std::clamp((lowest-lo)/(hi-lo),0.0f,1.0f);
+    float start=std::max(lo,lowest),k=falloff*(std::max(hi,lowest)-start);
+    float f=k<1e-3f?1-k*0.5f+k*k/6:(1-std::exp(-k))/k;
+    float tau=density*distance*(below*std::exp(falloff*96)+(1-below)*std::exp(std::clamp(-falloff*(start-reference),-80.0f,80.0f))*f);
+    float through=std::exp(-tau);
+    float hue[3],top=-1,low=2;
+    for(int c=0;c<3;++c){hue[c]=std::clamp(camera.fx[1+c]*2-1,0.0f,1.0f);top=std::max(top,hue[c]);low=std::min(low,hue[c]);}
+    static const float grey[3]={0.045f,0.055f,0.065f};
+    for(int c=0;c<3;++c) {
+        float haze=grey[c]+((0.07f*(1+(hue[c]-1)*0.65f))-grey[c])*(top-low);
+        color[c]=color[c]*through+haze*(1-through);
+    }
+}
 void pixelBlock(std::vector<Vertex> &out,const Uniforms &camera,float x,float y,float z,float size,float tall,const std::array<float,3> &color,bool resting,
                 const std::array<float,3> *albedo,bool palette,BlockCells *taken,float alpha) {
     float d[3]={x-camera.eye[0],y-camera.eye[1],z-camera.eye[2]};
@@ -45,6 +67,7 @@ void pixelBlock(std::vector<Vertex> &out,const Uniforms &camera,float x,float y,
         float amount=flashAt(x,y,z,beam);
         if(amount>0)for(int c=0;c<3;++c)shade[c]=std::min(1.0f,shade[c]+(*albedo)[c]*amount*beam.color[c]);
     }
+    fogged(shade,camera,x,y,z);
     auto lit=palette?paletteColor(shade):shade;
     auto vertex=[&](float sx,float sz) {
         float r=(sx-px)*unit,u=(sz-py)*unit;
@@ -188,8 +211,17 @@ void buildImpacts(const Uniforms &camera) {
         if(z<floor&&index<sectorMist.size()&&sectorMist[index].liquid&&!sectorMist[index].thick)continue; // Back into the water.
         z=std::min(z,ceilZ(sector)-p.size*0.5f);
         float size=t>p.life*0.75f?p.size*0.5f:p.size,tall=std::abs(p.vz-420*t)>220?2.0f:1.0f;
-        std::array<float,3> lit;for(int c=0;c<3;++c)lit[c]=std::min(1.0f,p.color[c]*p.light);
-        pixelBlock(particleVertices,camera,x,y,std::max(z,floor),size,tall,lit,z<=floor+p.size*0.5f,&p.color);
+        // Lit as the wall it came from looks from here: the Light level and the distance darkening.
+        float shown=viewedLight(p.light,x,y,camera);
+        std::array<float,3> lit;for(int c=0;c<3;++c)lit[c]=std::min(1.0f,p.color[c]*shown);
+        // With DOOM's distance darkening they fade with distance, as the marks they leave do (shadow.frag).
+        float fade=1;
+        if(settings.lightDiminishing) {
+            float fx=camera.forward[0],fy=camera.forward[1],flat=std::max(std::hypot(fx,fy),1e-4f);
+            float depth=((x-camera.eye[0])*fx+(y-camera.eye[1])*fy)/flat,t=std::clamp((depth-192)/(900-192),0.0f,1.0f);
+            fade=1-0.85f*t*t*(3-2*t);
+        }
+        pixelBlock(particleVertices,camera,x,y,std::max(z,floor),size,tall,lit,z<=floor+p.size*0.5f,&p.color,true,nullptr,fade);
     }
 }
 // The first wall a ray from (x,y,z) along the unit horizontal (dx,dy) meets

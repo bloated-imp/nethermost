@@ -141,6 +141,12 @@ bool shotgunPumpingNow() {
     const spriteframe_t &frame=sprites[gun.state->sprite].spriteframes[gun.state->frame&FF_FRAMEMASK];
     return lumpinfo[firstspritelump+frame.lump[0]].name[4]!='A';
 }
+bool invisibleShown() {
+    const player_t &me=players[displayplayer];
+    int left=me.powers[pw_invisibility];
+    if(left<=0)return false;
+    return !settings.blurWarning||left>4*32||(left&8);
+}
 // The displayed player's chaingun is up and drawn in chrome (world.frag).
 bool chromeChaingunNow() {
     if(!chromeChaingun()||!heldWeaponIs("CHGG"))return false;
@@ -174,7 +180,9 @@ static Image &weaponImage(int lump,bool keepPaint=false,bool angryEyes=false,boo
     if(!face&&barrelOnly&&!strncmp(lumpinfo[lump].name,"PISF",4))keepPaint=true;
     int key=chrome?INT_MIN/2-(4<<24)-lump*2-(barrelOnly?1:0):barrelOnly?INT_MIN/2-(2<<24)-lump*2-(keepPaint?1:0):angryEyes?INT_MIN/2-(1<<24)-lump:INT_MIN/2-lump*2-(keepPaint?1:0); auto found=images.find(key); if(found!=images.end()) return found->second;
     const Image &source=lumpImage(lump,false);
-    int w=source.width,h=source.height,stride=2*w+2;
+    // The chainsaw's frames carry a third part: where its blood goes (saw_blood.cpp).
+    bool saw=!face&&!strncmp(lumpinfo[lump].name,"SAWG",4);
+    int w=source.width,h=source.height,stride=saw?3*w+4:2*w+2;
     const byte *palette=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
     std::vector<byte> art=source.pixels;
     if(barrelOnly) {
@@ -305,6 +313,10 @@ static Image &weaponImage(int lump,bool keepPaint=false,bool angryEyes=false,boo
         packed[((size_t)y*stride+w+2+x)*4+1]=face?(god?eyeLight[i]:0):maps.metal[i];
         packed[((size_t)y*stride+w+2+x)*4+2]=maps.smooth[2*i];
         packed[((size_t)y*stride+w+2+x)*4+3]=maps.smooth[2*i+1];
+    }
+    if(saw) {
+        const auto &blood=sawBloodMap(lump);
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x)packed[((size_t)y*stride+2*w+4+x)*4]=blood[(size_t)y*w+x];
     }
     Image image;image.pixels=std::move(maps.pixels);image.opaque=false;
     image.width=w;image.height=h;image.left=source.left;image.top=source.top;
@@ -869,7 +881,7 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
             std::vector<Vertex> quad;
             float bx=varied?x+FLAME_MARGIN:x,by=varied?y+FLAME_MARGIN:y;   // the varied flame's image has a margin round the frame
             screenQuad(quad,bx/160-1,1-by/100,barrel.width/160.0f,barrel.height/100.0f,0,0,(float)barrel.width,(float)barrel.height,lit,
-                MODE_SCREEN|MODE_SPRITE|MODE_RELIT);
+                MODE_SCREEN|MODE_SPRITE|MODE_RELIT|(settings.blurWeapon&&invisibleShown()?MODE_FUZZ:0u));
             lightScreenQuad(quad,camera,player,lit,true,false);
             draws.push_back({&barrel,std::move(quad)});
         }
@@ -878,7 +890,10 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
         float light=bright?1.0f:sunLightAt(camera.eye[0],camera.eye[1],player->mo->subsector->sector,
                 flowLightAt(camera.eye[0],camera.eye[1],player->mo->subsector->sector,
                 seamLightAt(camera.eye[0],camera.eye[1],player->mo->subsector->sector,lighting(player->mo->subsector->sector))));
-        unsigned mode=MODE_SCREEN|MODE_SPRITE|(relit?MODE_RELIT|(sf.flip[0]?MODE_FLIPPED:0u):0u);
+        // Invisible (blur sphere): the weapon shimmers see-through as a spectre does (world.frag).
+        // Not the flash frames: the muzzle flash itself is light, not you.
+        unsigned fuzz=settings.blurWeapon&&invisibleShown()&&i!=ps_flash&&!flameOnly?MODE_FUZZ:0u;
+        unsigned mode=MODE_SCREEN|MODE_SPRITE|fuzz|(relit?MODE_RELIT|(sf.flip[0]?MODE_FLIPPED:0u):0u);
         // The Chrome chaingun over the status bar: the gun goes on under the bar,
         // and a ring cut off at its top edge shows only its bright top row, which
         // the chrome makes a lone line. Its last row above the bar repeats the
@@ -897,6 +912,12 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
         if(bright)for(auto &vertex:weapon)vertex.lampTint=fullbrightTint;   // the gun firing: the Light level leaves it alone
         if(!bright)lightScreenQuad(weapon,camera,player,light,relit,false);
         draws.push_back({&image,std::move(weapon)});
+        if(i==0&&relit&&!strncmp(lumpinfo[lump].name,"SAWG",4)) {
+            // Its blood in the air, lit as the gun is: the room's level and the lamps around (lightScreenQuad).
+            size_t before=draws.size();
+            sawBloodDrops(draws,lump,x,y,light,camera.projection[0],camera.projection[1]);
+            for(size_t n=before;n<draws.size();++n)lightScreenQuad(draws[n].vertices,camera,player,light,false,false);
+        }
     }
     // The status bar's face, relit as the weapon is and drawn over the bar
     // (overHud). MODE_FACE turns its normals round in the shader to face
@@ -925,7 +946,7 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
                 seamLightAt(camera.eye[0],camera.eye[1],sector,lighting(sector))));
         std::vector<Vertex> quad;
         screenQuad(quad,x/160-1,1-y/100,image.width/160.0f,image.height/100.0f,0,0,(float)image.width,(float)image.height,light,
-            MODE_SCREEN|MODE_SPRITE|MODE_RELIT|MODE_FACE);
+            MODE_SCREEN|MODE_SPRITE|MODE_RELIT|MODE_FACE|(settings.blurFace&&invisibleShown()?MODE_FUZZ:0u));
         lightScreenQuad(quad,camera,player,light,true,true);
         draws.push_back({&image,std::move(quad),true});
     }

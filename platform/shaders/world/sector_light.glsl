@@ -108,6 +108,10 @@ float flatAirAt(vec3 world,vec3 normal,uint sector) {
     }
     return flatAir(sector);
 }
+// Night vision (c.doomLook.w, nightvision.glsl) sees into shade: the occlusion's and
+// contact shading's in corners and under ledges, the sun's shadows and the shade of
+// seeing less sky. How far, 0-1: c.nightVision.y (F4 Light visor: see into shadows).
+float visorLift() {return c.doomLook.w>0.0?c.nightVision.y:0.0;}
 // The one light rule, for every surface (the full account at lightRule in
 // scene3d/bake_sun.cpp, kept equivalent): three anchors from the sector's
 // light, D seeing neither sky nor sun, K seeing all the sky, U in full sun,
@@ -122,7 +126,8 @@ float flatAirAt(vec3 world,vec3 normal,uint sector) {
 // seeing less sky.
 vec3 lightRule(uint sector,float light,float visible,float open,bool windowLight,float even) {
     bool sun=c.sun.w>0.0&&visible>=0.0;
-    float v=sun?visible:0.0;
+    float v=sun?mix(visible,1.0,visorLift()):0.0;
+    open=mix(open,1.0,visorLift());
     if(sectorInfo[sector].w>0.0) {
         float shade=sun?c.outdoor.x*(1.0-even):0.0,gain=sun?c.outdoor.y*(1.0-even):0.0,room=outdoorShape(sector).y;
         float k=light*(1.0-shade),u=light*(1.0+gain),h=mix(saturate(open),1.0,even);
@@ -181,6 +186,7 @@ float flowLight(vec3 world,vec3 normal,uint sector,float light) {
 // surface data, sun and sky light, occlusion and the distance fade. shown is
 // the light before contact shading; sunShare and skyShare the parts that take
 // the sun's and the sky's tint.
+float visorDark=1.0;   // under the visor: how dark the place really is (0 lit, 1 dark)
 struct SectorLit { float light,shown,sunShare,skyShare,occlusion; vec4 baked,direction; vec3 bounce; };
 SectorLit sectorLighting(vec3 normal,bool mapped,uint sector,uint bakeFlags) {
     float light=vLight,sunShare=0.0;
@@ -201,7 +207,7 @@ SectorLit sectorLighting(vec3 normal,bool mapped,uint sector,uint bakeFlags) {
     float shownLight=light;
     // Contact shading darkens the baked lamp and bounce light too (through
     // occlusion), or lamp-lit rooms would wash their corners out.
-    float contact=mapped&&c.map.w>0.0?mix(contactShade(vWorld-vec3(0.0,0.0,vLift),normal,sector),1.0,even):1.0;
+    float contact=mapped&&c.map.w>0.0?mix(contactShade(vWorld-vec3(0.0,0.0,vLift),normal,sector),1.0,max(even,visorLift())):1.0;
     light*=contact;
     // Sun and sky light: the one rule (lightRule), blended across seams on
     // floors and ceilings, its change from the sector light in 1/16 steps.
@@ -218,9 +224,11 @@ SectorLit sectorLighting(vec3 normal,bool mapped,uint sector,uint bakeFlags) {
     }
     // Baked occlusion (FEATURE_BAKED_OCCLUSION) darkens the sector and baked light, not dynamic lights.
     float occlusion=1.0;
-    if(mapped&&(bakeFlags&FEATURE_BAKED_OCCLUSION)!=0u) {occlusion=round((1.0-0.45*(1.0-mix(ambient.y,1.0,even)))*16.0)/16.0;light*=occlusion;}
+    if(mapped&&(bakeFlags&FEATURE_BAKED_OCCLUSION)!=0u) {occlusion=round((1.0-0.45*(1.0-mix(ambient.y,1.0,max(even,visorLift()))))*16.0)/16.0;light*=occlusion;}
     occlusion*=contact;
-    if(c.effects.z==0.0) light*=clamp(1.0-vDistance/3200.0,0.35,1.0);
-    else light=1.0;
+    // DERP's own gentle distance fade; with DOOM's distance darkening on
+    // (c.doomLook.x, world.frag) that takes its place.
+    if(c.effects.z==0.0) light*=c.doomLook.x>0.0?1.0:clamp(1.0-vDistance/3200.0,0.35,1.0);
+    else {visorDark=1.0-smoothstep(0.25,0.75,light*(c.levels.x>0.0?c.levels.x:1.0));light=1.0;}   // how dark it was, for the visor's static (world.frag)
     return SectorLit(light,shownLight,sunShare,skyShare,occlusion,baked,direction,bounce);
 }

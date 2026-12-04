@@ -125,6 +125,18 @@ vec3 probeAlong(uint probe,vec3 point,vec3 ray) {
 // The far fog (DERPINFO farfog, as world.frag): how far into it a point is,
 // 0 clear to 1 solid. Opaque glass (a mirror) takes its colour; see-through
 // glass fades away, the world behind it fogged already.
+// A pane's light as the world's surfaces take it (world.frag): the F4 Light
+// level (c.levels.x), and DOOM's distance darkening (c.doomLook.x) in its
+// steps, or the renderer's own fade.
+float glassLight(float light) {
+    if(c.effects.z!=0.0) return light;
+    float level=c.levels.x>0.0?c.levels.x:1.0;
+    if(c.doomLook.x<=0.0) return light*clamp(1.0-vDistance/3200.0,0.35,1.0)*level;
+    vec2 ahead=length(c.forward.xy)>1e-4?normalize(c.forward.xy):vec2(1.0,0.0);
+    float depth=max(dot(vWorld.xy-c.eye.xy,ahead),1.0);
+    float startmap=(15.0-min(floor(light*16.0),15.0))*4.0;
+    return (32.0-clamp(floor(startmap-1280.0/depth),0.0,31.0))/32.0*level;
+}
 float farFogAt(float distance) {
     return c.farFog.w>0.0?saturate((distance-c.farFogRange.x)/max(c.farFogRange.y-c.farFogRange.x,1.0)):0.0;
 }
@@ -157,8 +169,7 @@ void shard() {
     bool resting=(vMode&MODE_GROUNDED)!=0u;
     float grazing=resting?0.0:pow(1.0-saturate(dot(normal,view)),3.0);
     bool outdoors=(vLightMask.y&1u)!=0u;
-    float light=vLight;
-    if(c.effects.z==0.0)light*=clamp(1.0-vDistance/3200.0,0.35,1.0);
+    float light=glassLight(vLight);
     vec3 lit=vec3(light),specular=vec3(0),ray=reflect(-view,normal);
     vec4 result=vec4(0);
     over(result,vec3(0.36,0.49,0.51)*light*(resting?0.85:1.0),0.24+0.3*grazing);
@@ -212,8 +223,7 @@ void silvered() {
     vec3 normal=vec3(vTint.xy,0.0),toEye=c.eye.xyz-vWorld;
     float distance=length(toEye);
     vec3 view=toEye/max(distance,1e-3);
-    float light=vLight;
-    if(c.effects.z==0.0) light*=clamp(1.0-vDistance/3200.0,0.35,1.0);
+    float light=glassLight(vLight);
     vec3 color=vec3(0.16,0.16,0.15)*light;
     if((vLightMask.x&1u)!=0u&&mirrorView.z>0.0) {
         vec2 uv=(gl_FragCoord.xy-mirrorView.xy)*mirrorView.zw;
@@ -268,8 +278,7 @@ void main() {
     vec2 canonical=floor(vec2((vLightMask.y&2u)!=0u?extent.x-vUV.x:vUV.x,vUV.y))+0.5;
     vec3 mark=max(bulletMark(canonical,vLightMask.x,seed^0x51ed27u),bulletMark(canonical,vLightMask.y,seed^0x9e3779b9u));
     if(mark.x>0.5)discard;
-    float light=vLight;
-    if(c.effects.z==0.0) light*=clamp(1.0-vDistance/3200.0,0.35,1.0);
+    float light=glassLight(vLight);
     vec4 result=vec4(0);
     // The glass itself: faint green-grey, thicker to the eye at a glance.
     over(result,vec3(0.38,0.5,0.5)*light,0.15+0.25*grazing);

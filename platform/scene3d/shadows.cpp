@@ -19,7 +19,9 @@ void addEnemyShadow(const mobj_t &thing,const Image &image,int lump,bool flip,
     const sector_t *sector=card?R_PointInSubsector((fixed_t)(x*FRACUNIT),(fixed_t)(y*FRACUNIT))->sector:thing.subsector->sector;
     if(sector->floorpic==skyflatnum) return;
     float floor=floorZ(sector),height=std::max(0.0f,z-floor);
-    float opacity=0.28f*lighting(sector)/(1.0f+height/48.0f);
+    // A spectre is see-through, and its shadow faint to match.
+    float faint=thing.flags&MF_SHADOW?0.25f:1.0f;
+    float opacity=0.28f*faint*lighting(sector)/(1.0f+height/48.0f);
     if(opacity<0.015f) return;
     float width=(card?u1-u0:std::clamp(units(thing.radius)*2.0f,20.0f,80.0f))*std::min(1.7f,1.0f+height/160.0f);
     float length=width*0.65f,start=-length*0.35f;
@@ -30,7 +32,7 @@ void addEnemyShadow(const mobj_t &thing,const Image &image,int lump,bool flip,
         if(distance>1.0f&&light->z>z+8.0f) {
             away={dx/distance,dy/distance};across={away.y,-away.x};
             length=std::clamp(distance*(card?v1-v0:units(thing.height))/(light->z-z),std::min(width*0.65f,192.0f),192.0f);
-            start=0;opacity=std::clamp(light->strength*0.55f,0.0f,0.65f);
+            start=0;opacity=std::clamp(light->strength*0.55f,0.0f,0.65f)*faint;
         }
     }
     auto point=[&](float u,float v) {return Point{x+across.x*u+away.x*v,y+across.y*u+away.y*v};};

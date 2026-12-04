@@ -297,7 +297,23 @@ bool decorationLight(const mobj_t &thing) {
     return (spawn.frame&FF_FULLBRIGHT)&&(thing.frame&FF_FULLBRIGHT);
 }
 // The flicker hashes finish with MurmurHash2's mixing step (Austin Appleby, public domain).
+// A candle flame's own flicker (candleProp, lit by the room): a quick stepped
+// waver every 3 tics, now and then a deeper dip, each flame on its own hash.
+float candleFlicker(const mobj_t &thing,int flame) {
+    uint32_t hash=(uint32_t)(uintptr_t)&thing*2654435761u^(uint32_t)(flame+1)*0x9e3779b9u^(uint32_t)(leveltime/3)*40503u;
+    hash^=hash>>13;hash*=0x5bd1e995u;hash^=hash>>15;
+    float value=1-0.08f*(hash&3);
+    if((hash>>8)%11==0)value-=0.18f;
+    return value;
+}
 static float decorationFlicker(const mobj_t &thing) {
+    // Candles lit by the room flicker as their flames do, on average.
+    if(settings.litProps&&candleProp(thing.sprite)) {
+        const auto &frame=sprites[thing.sprite].spriteframes[thing.frame&FF_FRAMEMASK];
+        size_t flames=std::max<size_t>(flameSpots(firstspritelump+frame.lump[0]).size(),1);
+        float sum=0;for(size_t f=0;f<flames;++f)sum+=candleFlicker(thing,(int)std::min<size_t>(f,3));
+        return sum/flames;
+    }
     const state_t &spawn=states[thing.info->spawnstate];
     if(spawn.tics<0||spawn.nextstate==thing.info->spawnstate)return 1;
     uint32_t hash=(uint32_t)(uintptr_t)&thing*2654435761u^(uint32_t)(leveltime/4)*40503u;
@@ -328,9 +344,26 @@ float groupFlicker(int group) {
 // Size follows the artwork: a candle glows small, a tall torch wide. It
 // shines near the top, or, for art that isn't fullbright, from where its
 // flames are painted (a chandelier's candles sit low under the chain).
+// Candles (a candelabra, a candle, Heretic's chandelier): a flame's small light.
+bool candleProp(int sprite) {
+    return sprite>=0&&sprite<NUMSPRITES&&(Game_Decoration(sprite)==GAME_DECORATION_CANDLES||!strncmp(sprnames[sprite],"CAND",4));
+}
 BakeLight decorationSource(const mobj_t &thing) {
     const auto &frame=sprites[thing.sprite].spriteframes[thing.frame&FF_FRAMEMASK];
     const Image &image=lumpImage(firstspritelump+frame.lump[0],false);
+    // With lamps lit by the room (settings.litProps), a candle's light is a
+    // small sphere round its flames, fading out before it reaches the floor:
+    // candlelight on the walls close by, not a lamp lighting the room.
+    if(settings.litProps&&candleProp(thing.sprite)) {
+        auto spots=flameSpots(firstspritelump+frame.lump[0]);
+        float up=0;
+        for(const FlameSpot &spot:spots)up+=spot.up;
+        up=spots.empty()?image.top*0.95f:up/spots.size();
+        auto color=frameGlow(thing.sprite,thing.frame);
+        float z=units(thing.z)+up,above=z-units(thing.floorz);
+        return {units(thing.x),units(thing.y),z,std::clamp(above*0.9f,16.0f,96.0f),
+                std::clamp((float)image.height/50.0f,0.5f,1.2f),0.75f,{color[0],color[1],color[2]}};
+    }
     float height=(float)image.height,up=Game_DecorationLight(thing.sprite)?image.glowHeight:0.85f;
     auto color=frameGlow(thing.sprite,thing.frame);
     return {units(thing.x),units(thing.y),units(thing.z)+height*up,std::clamp(height*4.0f,96.0f,320.0f),
@@ -615,6 +648,8 @@ void assignLightMasks() {
         auto &vertices=batch.second;
         for(size_t n=0;n+2<vertices.size();n+=3) {
             unsigned mask[2]={};
+            // A lamp lit by the room keeps its flames' flicker in the mask (geometry.cpp).
+            if((vertices[n].mode&(MODE_SPRITE|MODE_RELIT|MODE_LIT_PROP))==(MODE_SPRITE|MODE_LIT_PROP))continue;
             if(!(vertices[n].mode&MODE_SPRITE)||(vertices[n].mode&MODE_RELIT)) {
                 const auto &a=vertices[n],&b=vertices[n+1],&c=vertices[n+2];
                 float low[3]={std::min({a.x,b.x,c.x}),std::min({a.y,b.y,c.y}),std::min({a.z,b.z,c.z})};

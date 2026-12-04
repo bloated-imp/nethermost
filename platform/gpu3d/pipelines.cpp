@@ -9,7 +9,7 @@ static SDL_GPUShader *worldVertexShader,*reflectVertexShader,*screenVertexShader
 SDL_GPUGraphicsPipeline *opaquePipeline,*skyPipeline,*skySurfacePipeline,*reflectSkySurfacePipeline,*worldPipeline,*shadowPipeline,*decalPipeline,*particlePipeline,*crestPipeline,*heatPipeline,
     *weaponPipeline,*hudPipeline,*solidPipeline,*mistPipeline,*shaftPipeline,*overlayWeaponPipeline,*overlayHudPipeline,*overlaySolidPipeline,
     *reflectOpaquePipeline,*reflectSkyPipeline,*reflectWorldPipeline,*emissionPipeline,*blurPipeline,*presentPipeline,*depthPipeline,*prepassPipeline,*coveragePipeline,*cutoutPipeline,
-    *settingsPipeline,*glassPipeline,*reflectPrepassPipeline,*glowParticlePipeline,*layerFacePipeline;
+    *settingsPipeline,*glassPipeline,*reflectPrepassPipeline,*glowParticlePipeline,*layerFacePipeline,*spectreAddPipeline,*spectreSubtractPipeline;
 SDL_GPUTexture *multisampleTexture,*colorTexture,*depthTexture,*sceneDepth,*emissionTexture,*emissionDepth,*bloomScratch,*bloomTexture;
 int width,height;
 struct ShaderCode { const unsigned char *spirv; size_t spirvSize; const unsigned char *msl; size_t mslSize; };
@@ -28,7 +28,7 @@ static SDL_GPUShader *shader(const ShaderCode &code,SDL_GPUShaderStage stage,Uin
 #define VERTEX_SHADER(name,uniforms) shader(SHADER_CODE(name),SDL_GPU_SHADERSTAGE_VERTEX,0,0,uniforms)
 #define FRAGMENT_SHADER(name,samplers,storage,uniforms) shader(SHADER_CODE(name),SDL_GPU_SHADERSTAGE_FRAGMENT,samplers,storage,uniforms)
 // heatBlend writes only alpha, keeping the lowest (hottest) value.
-enum Blend { opaqueBlend, alphaBlend, heatBlend, addBlend, mirrorBlend, depthBlend, brightenBlend };
+enum Blend { opaqueBlend, alphaBlend, heatBlend, addBlend, mirrorBlend, depthBlend, brightenBlend, subtractBlend };
 enum Depth { noDepth, depthWrite, depthTest, depthAlways, depthOnly };
 // Geometry pipelines read the 68-byte Vertex; screen and sky passes have no vertex input.
 static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUShader *vertex,SDL_GPUShader *fragment,Blend blend,Depth depth,
@@ -79,6 +79,15 @@ static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUShader *vertex,SDL_GPUShader *fr
         b.src_color_blendfactor=SDL_GPU_BLENDFACTOR_DST_COLOR;b.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
         b.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ZERO;b.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
         b.color_blend_op=b.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
+    } else if(blend==subtractBlend) {
+        // PS1 Nightmare Spectres: what is drawn darkened by the source alpha,
+        // and the source color (a faint teal from the monster's inverted
+        // paint) added, so the shape darkens a lit wall and still shows faintly
+        // in the dark. The target's alpha is kept.
+        auto &b=target.blend_state;b.enable_blend=true;
+        b.src_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE;b.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        b.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ZERO;b.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
+        b.color_blend_op=b.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
     } else if(blend==depthBlend) {
         // Depth prepass: the color target stays untouched.
         target.blend_state.enable_color_write_mask=true;target.blend_state.color_write_mask=0;
@@ -120,6 +129,9 @@ bool createPipelines() {
     skyPipeline=pipeline(kv,sky,opaqueBlend,depthTest,msaa,color);
     skySurfacePipeline=pipeline(wv,skySurface,opaqueBlend,depthWrite,msaa,color);
     worldPipeline=pipeline(wv,world,alphaBlend,depthWrite,msaa,color);
+    // PS1 spectres: added faintly, and Nightmare Spectres taken away (drawWorld).
+    spectreAddPipeline=pipeline(wv,world,subtractBlend,depthTest,msaa,color);   // what is behind darkened by alpha, the color added
+    spectreSubtractPipeline=pipeline(wv,world,subtractBlend,depthTest,msaa,color);
     shadowPipeline=pipeline(wv,shadow,alphaBlend,depthTest,msaa,color);
     decalPipeline=pipeline(wv,decal,alphaBlend,depthTest,msaa,color);
     particlePipeline=pipeline(wv,particle,alphaBlend,depthTest,msaa,color);
@@ -154,7 +166,8 @@ bool createPipelines() {
         if(*s) {SDL_ReleaseGPUShader(device,*s);*s=nullptr;}
     for(auto *p:{opaquePipeline,skyPipeline,skySurfacePipeline,reflectSkySurfacePipeline,worldPipeline,shadowPipeline,decalPipeline,particlePipeline,crestPipeline,heatPipeline,weaponPipeline,hudPipeline,
                  solidPipeline,mistPipeline,shaftPipeline,overlayWeaponPipeline,overlayHudPipeline,overlaySolidPipeline,reflectOpaquePipeline,
-                 reflectSkyPipeline,reflectWorldPipeline,emissionPipeline,blurPipeline,presentPipeline,depthPipeline,prepassPipeline,coveragePipeline,cutoutPipeline,settingsPipeline,glassPipeline,reflectPrepassPipeline,glowParticlePipeline,layerFacePipeline})
+                 reflectSkyPipeline,reflectWorldPipeline,emissionPipeline,blurPipeline,presentPipeline,depthPipeline,prepassPipeline,coveragePipeline,cutoutPipeline,settingsPipeline,glassPipeline,reflectPrepassPipeline,glowParticlePipeline,layerFacePipeline,
+                 spectreAddPipeline,spectreSubtractPipeline})
         if(!p)return false;
     return true;
 }
@@ -162,7 +175,8 @@ void releasePipelines() {
     for(SDL_GPUGraphicsPipeline **p:{&opaquePipeline,&skyPipeline,&skySurfacePipeline,&reflectSkySurfacePipeline,&worldPipeline,&shadowPipeline,&decalPipeline,&particlePipeline,&crestPipeline,&heatPipeline,
             &weaponPipeline,&hudPipeline,&solidPipeline,&mistPipeline,&shaftPipeline,&overlayWeaponPipeline,&overlayHudPipeline,&overlaySolidPipeline,
             &reflectOpaquePipeline,&reflectSkyPipeline,&reflectWorldPipeline,&emissionPipeline,&blurPipeline,&presentPipeline,&depthPipeline,&prepassPipeline,&coveragePipeline,&cutoutPipeline,
-            &settingsPipeline,&glassPipeline,&reflectPrepassPipeline,&glowParticlePipeline,&layerFacePipeline})
+            &settingsPipeline,&glassPipeline,&reflectPrepassPipeline,&glowParticlePipeline,&layerFacePipeline,
+            &spectreAddPipeline,&spectreSubtractPipeline})
         release(*p);
 }
 void releaseTargets() {

@@ -135,7 +135,7 @@ std::array<float,3> bakedLightAt(float x,float y,float z,const sector_t *sector,
         int cy=std::clamp((int)std::floor((y-mapOrigin[1])/mapCell),0,mapHeight-1);
         size_t cell=(size_t)cy*mapWidth+cx;
         for(int c=0;c<3;++c) {
-            statics.bounce[c]=(flatCell(floorBounce,cell)[c]+flatCell(ceilingBounce,cell)[c])/255.0f*bounceStrength;
+            statics.bounce[c]=(flatCell(floorBounce,cell)[c]+flatCell(ceilingBounce,cell)[c])*0.5f/255.0f*bounceStrength;
             result[c]+=statics.bounce[c];
         }
     }

@@ -43,6 +43,7 @@ rcsid[] = "$Id: p_setup.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 #include "w_wad.h"
 
 #include "doomdef.h"
+#include "p_nightmare.h"
 #include "p_local.h"
 #include "p_phobos.h"
 #include "p_library.h"
@@ -915,6 +916,7 @@ P_SetupLevel
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
     P_LoadThings (lumpnum+ML_THINGS);
+    P_PsxNightmares (lumpname, lumpnum+ML_THINGS);
     
     // if deathmatch, randomly spawn the active players
     if (deathmatch)

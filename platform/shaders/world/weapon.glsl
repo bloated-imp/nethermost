@@ -74,7 +74,8 @@ struct Weapon { vec3 normal,at,view; float gloss,metal,fromBelow,across; };
 Weapon weaponSurface(inout float light) {
     vec3 weaponNormal,weaponAt,weaponView;vec4 weaponMaterial;
     ivec2 size=textureSize(image,0),p=clamp(ivec2(floor(vUV)),ivec2(0),size-1);
-    int width=(size.x-2)/2;
+    // The chainsaw's carries a third part, its blood (c.sawBlood.w; world.frag).
+    int width=c.sawBlood.w>0.0&&(vMode&MODE_FACE)==0u?(size.x-4)/3:(size.x-2)/2;
     weaponMaterial=texelFetch(image,ivec2(min(p.x,width-1)+width+2,p.y),0);
     // Over a glowing floor (overGlow) the shape comes from the silhouette alone,
     // for the rim light: read from the painted shading as well, that bright

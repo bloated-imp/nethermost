@@ -52,7 +52,7 @@ set(DOOM_SOURCES
     linuxdoom-1.10/doomdef.c
     linuxdoom-1.10/doomstat.c
     linuxdoom-1.10/dstrings.c
-    linuxdoom-1.10/f_finale.c linuxdoom-1.10/f_firetitle.c
+    linuxdoom-1.10/f_finale.c linuxdoom-1.10/f_firetitle.c linuxdoom-1.10/p_nightmare.c
     linuxdoom-1.10/f_library.c
     linuxdoom-1.10/f_wipe.c
     linuxdoom-1.10/g_game.c
@@ -296,6 +296,7 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/bake_sun.cpp
         platform/scene3d/glass_light.cpp
         platform/scene3d/bfg_melt.cpp
+        platform/scene3d/saw_blood.cpp
         platform/scene3d/ps1_screen.cpp
         platform/scene3d/blood.cpp
         platform/scene3d/spray.cpp

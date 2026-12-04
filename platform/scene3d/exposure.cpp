@@ -43,7 +43,42 @@ static float viewLight(const Uniforms &camera) {
     }
     return count?own*0.4f+sum/count*0.6f:own;
 }
+// Night vision's own exposure (F4 Light visor: smart exposure; c.nightVision.z,
+// world.frag): smart goggles that turn their gain down in a bright place, so its
+// lights keep their detail. From the light around and ahead, amplified as the walls
+// are, against a mid target; quick both ways (a quarter of a second), held at the
+// sectors' recent peaks so a blinking light doesn't pump it, and the baked lamp
+// light there too (its brightest channel: a red lamp counts at its red). 0: off.
+static float nightExposure=1;static int nightTic=-1;
+static float bakedGlowAt(float x,float y) {
+    if(!bakedLightsActive||flatLightCells.empty())return 0;
+    int cx=(int)std::floor((x-mapOrigin[0])/mapCell),cy=(int)std::floor((y-mapOrigin[1])/mapCell);
+    if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)return 0;
+    const uint8_t *lamp=flatCell(floorLight,(size_t)cy*mapWidth+cx),*bounce=flatCell(floorBounce,(size_t)cy*mapWidth+cx);
+    float peak=0;
+    for(int c=0;c<3;++c)peak=std::max(peak,(lamp[c]+bounce[c])/255.0f*2);
+    return peak;
+}
+static float viewGlow(const Uniforms &camera) {
+    float fx=camera.forward[0],fy=camera.forward[1],flat=std::hypot(fx,fy),sum=bakedGlowAt(camera.eye[0],camera.eye[1]);int count=1;
+    if(flat>=0.2f) for(float d:{96.0f,224.0f}) {sum+=bakedGlowAt(camera.eye[0]+fx/flat*d,camera.eye[1]+fy/flat*d);++count;}
+    return sum/count;
+}
+static float nightVisionExposure(const Uniforms &camera) {
+    if(camera.doomLook[3]<=0||!settings.visorSmartExposure||!players[displayplayer].mo) {nightExposure=1;nightTic=-1;return settings.visorSmartExposure?1.0f:0.0f;}
+    if(steadyLights.size()!=(size_t)numsectors)steadyLights.assign(numsectors,{0.0f,-1});
+    if(leveltime!=nightTic) {
+        float level=settings.lightLevel>0?settings.lightLevel:1;
+        float seen=1-std::exp(-camera.nightVision[0]*viewLight(camera)*level)+0.4f*viewGlow(camera);
+        float target=std::clamp(0.6f/std::max(seen,0.01f),0.55f,1.0f);
+        float dt=nightTic<0?1.0f:std::clamp((leveltime-nightTic)/(float)TICRATE,0.0f,0.5f);
+        nightExposure+=(target-nightExposure)*(1-std::exp(-dt/0.25f));
+        nightTic=leveltime;
+    }
+    return nightExposure;
+}
 void updateExposure(Uniforms &camera) {
+    camera.nightVision[2]=nightVisionExposure(camera);
     if(!settings.eyeAdaptation||camera.effects[2]!=0||!players[displayplayer].mo) {adaptedLight=-1;exposure=1;return;}
     if(adaptLevelSerial!=r_levelserial||steadyLights.size()!=(size_t)numsectors) {
         adaptedLight=-1;adaptLevelSerial=r_levelserial;steadyLights.assign(numsectors,{0.0f,-1});
