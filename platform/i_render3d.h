@@ -44,6 +44,9 @@ void I_Render3DToggleFlashlight(void);
 void I_Render3DCenterView(void);
 /* The key left of 1: steps F4's "Show FPS" on (off, window title, FPS, full) and saves it. */
 void I_Render3DCycleStats(void);
+/* Numpad 1-7: switches one lighting system whole (F4 Nethermost: Lighting systems)
+   and says so on screen; 0 turns them all back on. */
+void I_Render3DLightSystem(int system);
 int I_Render3DIsAccelerated(void);
 /* Frame profiling for the performance smoke test (tests/perf_smoke.c). While
    enabled, frames present without vsync and each waits for the GPU so its

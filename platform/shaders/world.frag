@@ -287,11 +287,17 @@ void main() {
     if(c.doomLook.x>0.0&&c.effects.z==0.0&&!fullbright&&(vMode&MODE_SCREEN)==0u) {
         vec2 ahead=length(c.forward.xy)>1e-4?normalize(c.forward.xy):vec2(1.0,0.0);
         float depth=max(dot(vWorld.xy-c.eye.xy,ahead),1.0);
-        float startmap=(15.0-min(floor((amplified?light:lit.light)*16.0),15.0))*4.0;
+        // Smooth shading (c.doomLook.x 2): DOOM's steps are taken from the
+        // sector's own light, before ambient occlusion and contact shading
+        // (lit.occlusion), which then darken it smoothly. Stepped with the
+        // rest they cut hard-edged patches beside the smooth baked light.
+        float shade=1.0,stepped=amplified?light:lit.light;
+        if(c.doomLook.x>1.5&&!amplified&&mapped&&lit.occlusion>0.001) {shade=lit.occlusion;stepped=lit.light/lit.occlusion;}
+        float startmap=(15.0-min(floor(stepped*16.0),15.0))*4.0;
         // Night vision sees further into the dark: at most mid-way down DOOM's
         // colormaps with see into shadows full (c.nightVision.y).
         float colormap=clamp(floor(startmap-1280.0/depth),0.0,amplified?31.0-15.0*c.nightVision.y:31.0);
-        light=(32.0-colormap)/32.0*(amplified?1.0:levelScale);
+        light=(32.0-colormap)/32.0*(amplified?1.0:levelScale)*shade;
     }
     // Weather and wear (world/wear.glsl): streaks, wet ground and snow.
     Wear wear=Wear(0.0,0.0,false,0.0,0.0,0.0,0.0,0.0,false,0.0,vec2(0.0));
@@ -305,7 +311,7 @@ void main() {
         grounding=round(mix(1.0,mix(0.72,1.0,smoothstep(0.0,24.0,vSun.y)),vSun.x*(1.0-visorLift()))*16.0)/16.0;
     light*=grounding;
     // MODE_SCREEN|MODE_RELIT: the relit weapon (weapon.glsl).
-    bool weapon=sprite&&(vMode&(MODE_SCREEN|MODE_RELIT))==(MODE_SCREEN|MODE_RELIT)&&(c.effects.z==0.0||(vMode&MODE_FACE)!=0u);   // the face stays itself under the invulnerability's colors
+    bool weapon=sprite&&(vMode&(MODE_SCREEN|MODE_RELIT))==(MODE_SCREEN|MODE_RELIT)&&(c.effects.z==0.0||(vMode&MODE_FACE)!=0u)&&c.lampLook.z<=0.0;   // lampLook.z: Lighting systems, weapon and face relight off   // the face stays itself under the invulnerability's colors
     Weapon relit=Weapon(vec3(0),vec3(0),vec3(0),0.0,0.0,0.0,0.0);
     float unshaded=light;   // the gun's light before its shape shades it (the Chrome chaingun, below)
     if(weapon) relit=weaponSurface(light);
@@ -373,6 +379,7 @@ void main() {
     }
     if(sprite&&!wound&&(vMode&MODE_GLOWING_EYES)!=0u&&c.effects.z==0.0) {
         emission=eyeGlow(image,uv)*(litProp?mix(0.75,1.0,flameFlicker):1.0);
+        if(c.lampLook.y>0.0) emission=0.0;   // Lighting systems: glow off
         illumination=max(illumination,vec3(emission*1.2));
     }
     // MODE_LIT_PROP: a lamp lit by the room (geometry.cpp). The texels round its
@@ -400,6 +407,7 @@ void main() {
         emission*=unpackUnorm4x8(vLampTint).a;
         if(iceSheet) emission*=vTint.g;   // a frozen pool's glow dying (Phobos)
         emission=max(emission,edgeGlow);
+        if(c.lampLook.y>0.0) emission=0.0;
         illumination=max(illumination,vec3(emission));
     }
     // FEATURE_DAMP_SHORES: damp walls and banks above liquids (shoreWet), darker and

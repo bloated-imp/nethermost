@@ -50,7 +50,7 @@ const std::vector<int> &bakeGridLights(float x,float y) {
 // storey) is always bake-only: per-frame light adds nothing there.
 int lightBakeInputs() {return (settings.emissive?1:0)|(settings.bakeOnlyLights||Game_WorldWraps()?2:0)|(settings.windowLight?4:0)|(settings.dimLitRooms?8:0)|
     (settings.windowLight?(int)std::lround(settings.windowStrength*4)<<4:0)|
-    (settings.dimLitRooms?(int)std::lround(settings.unlitDarkening*20)<<8:0)|(settings.windowLight&&settings.sun?1<<14:0)|(settings.flatsOneSided?1<<15:0);}
+    (settings.dimLitRooms?(int)std::lround(settings.unlitDarkening*20)<<8:0)|(settings.windowLight&&settings.sun?1<<14:0);}
 // Bake-only lights: glowing liquid floors and ceilings (lava, nukage, slime,
 // magma, or flats that mostly glow) light as pools; lamps and panels stay
 // point lights.
@@ -596,7 +596,6 @@ bool lampGroupSector(int sector) {return sector>=0&&sector<(int)lampGroupOf.size
 void bakeLights() {
     loadingStage(LoadStage::Lights);
     finishRelight();
-    bakeFlatsOneSided=settings.flatsOneSided!=0;
     lightBakeKey=lightBakeInputs();++lightBakeSerial;
     bool only=lightBakeKey&2;
     if(flatLightCells.empty())return;

@@ -65,7 +65,7 @@ static float viewGlow(const Uniforms &camera) {
     return sum/count;
 }
 static float nightVisionExposure(const Uniforms &camera) {
-    if(camera.doomLook[3]<=0||!settings.visorSmartExposure||!players[displayplayer].mo) {nightExposure=1;nightTic=-1;return settings.visorSmartExposure?1.0f:0.0f;}
+    if(camera.doomLook[3]<=0||!settings.visorSmartExposure||!settings.lightExposure||!players[displayplayer].mo) {nightExposure=1;nightTic=-1;return settings.visorSmartExposure?1.0f:0.0f;}
     if(steadyLights.size()!=(size_t)numsectors)steadyLights.assign(numsectors,{0.0f,-1});
     if(leveltime!=nightTic) {
         float level=settings.lightLevel>0?settings.lightLevel:1;
@@ -79,7 +79,7 @@ static float nightVisionExposure(const Uniforms &camera) {
 }
 void updateExposure(Uniforms &camera) {
     camera.nightVision[2]=nightVisionExposure(camera);
-    if(!settings.eyeAdaptation||camera.effects[2]!=0||!players[displayplayer].mo) {adaptedLight=-1;exposure=1;return;}
+    if(!settings.eyeAdaptation||!settings.lightExposure||camera.effects[2]!=0||!players[displayplayer].mo) {adaptedLight=-1;exposure=1;return;}
     if(adaptLevelSerial!=r_levelserial||steadyLights.size()!=(size_t)numsectors) {
         adaptedLight=-1;adaptLevelSerial=r_levelserial;steadyLights.assign(numsectors,{0.0f,-1});
     }

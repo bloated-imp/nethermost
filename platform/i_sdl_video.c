@@ -339,6 +339,12 @@ void I_StartTic(void)
                 if (pressed) I_OpenSettingsPanel();
                 continue;
             }
+            /* Numpad 1-7 switch the lighting systems, 0 all back on (scene.cpp). */
+            if (accel && ((scan >= SDL_SCANCODE_KP_1 && scan <= SDL_SCANCODE_KP_7) || scan == SDL_SCANCODE_KP_0))
+            {
+                if (pressed) I_Render3DLightSystem(scan == SDL_SCANCODE_KP_0 ? 0 : 1 + scan - SDL_SCANCODE_KP_1);
+                continue;
+            }
 #endif
             /* A release lets go of what the press gave, though the menu
                may have opened or closed in between. */

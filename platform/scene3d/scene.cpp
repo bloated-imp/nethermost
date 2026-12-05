@@ -264,8 +264,7 @@ static void startLevel() {
     prepareRagdolls();
     levelSerial=r_levelserial;
 }
-// A new Baked light detail rebuilds the level's maps and bakes as a level load does.
-static bool levelPending() {return levelSerial!=r_levelserial||floors.empty()||builtBakeCell!=settings.bakeCell;}
+static bool levelPending() {return levelSerial!=r_levelserial||floors.empty();}
 bool bakesPending() {
     return (settings.bakedLights&&lightBakeKey!=lightBakeInputs())||(settings.bounce&&bounceKey!=bounceInputs())||
         ((settings.skyLight||settings.bakedAO)&&ambientKey!=bakeThingsKey)||(settings.lightFlow&&flowKey!=flowInputs())||(settings.sun&&!sunBaked);
@@ -415,7 +414,7 @@ FrameView prepareFrame(int w,int h) {
         (settings.caustics&&causticTexture?FEATURE_CAUSTICS:0)|(settings.texelLight?FEATURE_TEXEL_BAKE:0)|
         (settings.caustics&&settings.ceilingCaustics&&causticTexture?FEATURE_CEILING_CAUSTICS:0)|
         (settings.lightFlow&&flowKey>=0&&flowKey==flowInputs()?FEATURE_LIGHT_FLOW:0)|
-        (settings.bakedAO&&ambientKey>=0&&ambientKey==bakeThingsKey?FEATURE_BAKED_OCCLUSION:0)|
+        (settings.bakedAO&&settings.lightBaked&&ambientKey>=0&&ambientKey==bakeThingsKey?FEATURE_BAKED_OCCLUSION:0)|
         (settings.glossyScreens?FEATURE_GLOSSY_SCREENS:0)|(settings.causticsComputed?FEATURE_CAUSTICS_COMPUTED:0)|
         (settings.causticsGrow?FEATURE_CAUSTICS_GROW:0)|(settings.causticsAngle?FEATURE_CAUSTICS_ANGLE:0)|
         (settings.causticsSway?FEATURE_CAUSTICS_SWAY:0)|(settings.causticsSprites?FEATURE_CAUSTICS_SPRITES:0)|
@@ -434,7 +433,7 @@ FrameView prepareFrame(int w,int h) {
     camera.materials[3]=settings.palette&&worldPending;
     // No bloom while the in-game settings panel covers the view: it would glow
     // through the dimmed backdrop and soften the panel's text.
-    camera.materials[1]=settings.emissive&&settings.bloom&&worldPending&&camera.effects[2]==0&&!I_Render3DSettingsOpen();
+    camera.materials[1]=settings.emissive&&settings.bloom&&settings.lightGlow&&worldPending&&camera.effects[2]==0&&!I_Render3DSettingsOpen();
     camera.fx[0]=1;
     camera.eye[3]=Game_WaterClarity();
     // The episode's mood: a dark outdoors dims its sky, a little less than the ground.
@@ -462,7 +461,7 @@ FrameView prepareFrame(int w,int h) {
         if(!level)planStages(false);
         timed(Stat::Bakes,relightMovingSectors);
         if(settings.sun&&!sunBaked)bakeSun();
-        bool sun=settings.sun&&sunLevel>0;
+        bool sun=settings.sun&&settings.lightBaked&&sunLevel>0;
         for(int c=0;c<3;++c)camera.sun[c]=sun?sunTint[c]:0;
         // Under falling weather (weather.cpp) the sky is overcast: the sunlit patches
         // sink most of the way back to the sector light and the sun's disc is gone.
@@ -472,7 +471,7 @@ FrameView prepareFrame(int w,int h) {
         // outdoor: shade, sun gain, sky color share, the sun disc's height (Game_Sun).
         game_sun game;Game_Sun(&game);
         camera.outdoor[0]=sunShade;camera.outdoor[1]=sunGain;camera.outdoor[2]=game.skyCast;camera.outdoor[3]=sunDiscElevation;
-        bakedLightsActive=settings.bakedLights&&lightBakeKey==lightBakeInputs();
+        bakedLightsActive=settings.bakedLights&&settings.lightBaked&&lightBakeKey==lightBakeInputs();   // Lighting systems: baked light off falls back to live lamps
         bakeOnlyActive=bakedLightsActive&&(lightBakeKey&2);
         // bake.z: 1 bake-only lights (directions and flicker groups), -1
         // flicker groups only, for lamps that switch with their sector.
@@ -620,17 +619,17 @@ FrameView prepareFrame(int w,int h) {
             if((settings.skyLight||settings.bakedAO)&&ambientKey!=bakeThingsKey)bakeAmbient();
             if(settings.lightFlow&&flowKey!=flowInputs())bakeFlow();
         });
-        camera.bake[1]=settings.bounce&&bounceKey>=0?bounceStrength:0;
+        camera.bake[1]=settings.bounce&&settings.lightBaked&&bounceKey>=0?bounceStrength:0;
         camera.bake[3]=camera.bake[1]>0?settings.bounceTint:0;
         bool ambient=ambientKey==bakeThingsKey;
-        camera.fx2[1]=settings.skyLight&&ambient?skyLevel*(Game_Phobos()?marsShine:1):0;
+        camera.fx2[1]=settings.skyLight&&settings.lightBaked&&ambient?skyLevel*(Game_Phobos()?marsShine:1):0;
         // The fog haze takes the sky's color too, so it follows the sky without the sky-light bake.
         static int tintedSky=-1;
         static std::array<float,3> horizon;
         if(skytexture!=tintedSky){skyTint=skyColor();horizon=skyHorizon();tintedSky=skytexture;}
         fireSkyTick();
         camera.phobos[3]=fireSkyImage()?1:0;   // the PS1 fire sky, drawn crisp (sky.frag)
-        camera.levels[1]=settings.faceFlash*(heldWeaponIs("MISG")?1.5f:1.0f)*(invisibleShown()?0.0f:1.0f);   // invisible: no flash on the face   // the player's own muzzle flash on the relit face (weapon.glsl); the launcher's has no rocket adding to it (lightScreenQuad)
+        camera.levels[1]=(settings.lightHeld?1.0f:0.0f)*settings.faceFlash*(heldWeaponIs("MISG")?1.5f:1.0f)*(invisibleShown()?0.0f:1.0f);   // invisible: no flash on the face   // the player's own muzzle flash on the relit face (weapon.glsl); the launcher's has no rocket adding to it (lightScreenQuad)
         camera.levels[3]=settings.weapons2?1.0f:0.0f;   // Weapons 2.0 (weapon.glsl)
         {   // The blast on the gun's metal (world.frag): the shotgun's, whose black
             // metal takes no other light; the BFG's and the plasma rifle's are
@@ -651,11 +650,13 @@ FrameView prepareFrame(int w,int h) {
         for(int c=0;c<3;++c)camera.weaponGlow[c]=weaponGlowColor[c];   // last frame's: the weapon's probe runs after this
         camera.weaponGlow[3]=settings.faceEars?settings.faceEarsStrength:0.0f;   // the relit face's ears (world.frag)
         camera.faceEyes[0]=settings.godEyes?settings.godEyesBright:0;camera.faceEyes[1]=settings.godEyesLight;camera.faceEyes[2]=settings.godEyesSize;camera.faceEyes[3]=settings.godEyesFalloff;   // the god face's eyes (world.frag)
-        camera.lampLook[0]=settings.flickerFollowsBake?1.0f:0.0f;   // lamps' flicker shadowed by the bake (world/surface_light.glsl)
-        camera.doomLook[0]=settings.lightDiminishing?1.0f:0.0f;   // DOOM's distance darkening (world.frag)
+        camera.lampLook[0]=settings.flickerFollowsBake?1.0f:0.0f;
+        camera.lampLook[1]=settings.lightGlow?0.0f:1.0f;   // Lighting systems: glow off (world.frag)
+        camera.lampLook[2]=settings.lightHeld?0.0f:1.0f;   // Lighting systems: weapon and face relight off (world.frag)   // lamps' flicker shadowed by the bake (world/surface_light.glsl)
+        camera.doomLook[0]=settings.lightDiminishing?(settings.smoothDoomShading?2.0f:1.0f):0.0f;   // 2: with smooth shading (world.frag)   // DOOM's distance darkening (world.frag)
         camera.doomLook[1]=settings.ps1Spectres?1.0f:0.0f;       // PS1 spectres (world.frag)
         camera.doomLook[2]=(float)settings.visorNoise;        // the visor's static (world.frag)
-        camera.levels[0]=std::max(settings.lightLevel,0.0001f);   // never 0: 0 there means unscaled   // the sectors' light levels scaled (world.frag)
+        camera.levels[0]=settings.lightSector?std::max(settings.lightLevel,0.0001f):0.0001f;   // Lighting systems: sector light off leaves it at nothing   // never 0: 0 there means unscaled   // the sectors' light levels scaled (world.frag)
         for(int c=0;c<3;++c)camera.fx[1+c]=skyTint[c];
         // Outdoor haze in the sky's horizon color (Game_Sun), with the fog.
         for(int c=0;c<3;++c)camera.haze[c]=horizon[c]*camera.mood[0]*camera.mood[1+c];
@@ -879,6 +880,20 @@ void I_Render3DCenterView(void) {
 }
 void I_Render3DScreenshot(void) {screenshotPending=true;}
 void I_Render3DCycleStats(void) {if(settings.accelerated){settings.fps=(settings.fps+1)%4;saveSettings();}}
+void I_Render3DLightSystem(int system) {
+    if(!settings.accelerated)return;
+    static const char *names[7]={"SECTOR LIGHT","BAKED LIGHT","LIVE LIGHTS","THING SHADOWS","GLOW","WEAPON AND FACE LIGHT","EXPOSURE"};
+    int *flags[7]={&settings.lightSector,&settings.lightBaked,&settings.lightDynamic,&settings.lightShadows,
+                   &settings.lightGlow,&settings.lightHeld,&settings.lightExposure};
+    static char text[64];
+    if(system==0) {for(int *f:flags)*f=1;snprintf(text,sizeof text,"ALL LIGHTING ON");}
+    else if(system>=1&&system<=7) {
+        int &on=*flags[system-1];on=!on;
+        snprintf(text,sizeof text,"%d %s %s",system,names[system-1],on?"ON":"OFF");
+    } else return;
+    settingsChanged();
+    showNotice(text);
+}
 const I_Render3DFrameProfile *I_Render3DLastFrame(void) {return &profile.frame;}
 void I_Render3DProfileTeleported(void) {surfaceSelection.clear();surfaceLightTime=0;}
 void I_Render3DScreenshotTo(const char *path) {profile.screenshotPath=path;screenshotPending=true;}

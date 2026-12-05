@@ -164,23 +164,40 @@ void draw(Canvas &c,const StatsView &v,bool full,int renderW,int renderH,int dis
 }
 }
 
+// A short notice in the same corner (the numpad's lighting switches, scene.cpp),
+// whether or not the readout is on, and whatever DOOM's own messages are set to.
+namespace {std::string notice;uint64_t noticeUntil=0;}
+void showNotice(const char *text) {notice=text;noticeUntil=SDL_GetTicksNS()+2500000000ull;}
 GpuTextureRef statsOverlay(int &width,int &height,int renderWidth,int renderHeight,int displayWidth,int displayHeight) {
     static GpuTextureRef texture;
     static unsigned drawnSerial=~0u;
     static int drawnMode=-1;
-    if(!settings.accelerated||settings.fps<2)return nullptr;
+    static std::string drawnNotice;
+    if(!settings.accelerated)return nullptr;
+    std::string shownNotice=SDL_GetTicksNS()<noticeUntil?notice:"";
+    bool stats=settings.fps>=2;
     const StatsView &v=statsView();
-    if(v.serial==0)return nullptr;
-    if(v.serial!=drawnSerial||settings.fps!=drawnMode||!texture) {
+    if(stats&&v.serial==0)stats=false;
+    if(!stats&&shownNotice.empty())return nullptr;
+    if((stats&&v.serial!=drawnSerial)||settings.fps!=drawnMode||shownNotice!=drawnNotice||!texture) {
         smallFont::load();
         Canvas c,text;
-        draw(text,v,settings.fps>=3,renderWidth,renderHeight,displayWidth,displayHeight);
+        int top=pad;
+        if(!shownNotice.empty()) {text.text(shownNotice,pad,top,headingColor);top+=smallFont::letterHeight()+6;}
+        if(stats) {
+            Canvas body;
+            draw(body,v,settings.fps>=3,renderWidth,renderHeight,displayWidth,displayHeight);
+            int shift=top-pad;
+            for(int y=0;y+shift<canvasH;++y)for(int x=0;x<canvasW;++x)
+                if(unsigned p=body.pixels[(size_t)y*canvasW+x])text.pixels[(size_t)(y+shift)*canvasW+x]=p;
+            text.right=std::max(text.right,body.right);text.bottom=std::max(text.bottom,body.bottom+shift);
+        }
         // A dim backing behind the text, so it reads anywhere; the rest stays clear.
         c.fill(0,0,std::min(canvasW,text.right+pad),std::min(canvasH,text.bottom+pad),backing);
         for(size_t i=0;i<c.pixels.size();++i)if(text.pixels[i])c.pixels[i]=text.pixels[i];
         if(!texture)texture=gpuCreateTexture(GpuFormat::RGBA8,canvasW,canvasH,c.pixels.data(),canvasW*4);
         else gpuUpdateTexture(texture,GpuFormat::RGBA8,{{0,0,canvasW,canvasH}},c.pixels.data(),canvasW*4);
-        drawnSerial=v.serial;drawnMode=settings.fps;
+        drawnSerial=v.serial;drawnMode=settings.fps;drawnNotice=shownNotice;
     }
     width=canvasW;height=canvasH;
     return texture;

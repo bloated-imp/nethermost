@@ -208,7 +208,7 @@ extern std::vector<SeamCell> seamCells;
 // RGBA8 per cell: floor and ceiling contact distance, baked sun visibility,
 // light flow weight.
 extern std::vector<uint8_t> contactCells;
-extern float mapOrigin[2],mapCell,builtBakeCell;
+extern float mapOrigin[2],mapCell;
 extern int mapWidth,mapHeight;
 std::vector<Point> clip(const std::vector<Point> &poly,Point origin,Point direction,bool right);
 void buildMap();
@@ -369,6 +369,7 @@ extern std::vector<uint8_t> sourceGroups;
 extern std::vector<uint8_t> wallDirectionCells,flatDirectionCells;
 const std::vector<int> &bakeGridLights(float x,float y);
 int lightBakeInputs();
+void showNotice(const char *text);   // a few seconds in the top left corner (stats_overlay.cpp)
 void lightCell(const BakeMap &map,size_t i,bool only);
 void lightStrip(const BakeMap &map,const BakeStrip &strip,bool only);
 std::array<float,3> skyColor();

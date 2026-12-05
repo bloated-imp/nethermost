@@ -224,7 +224,14 @@ SectorLit sectorLighting(vec3 normal,bool mapped,uint sector,uint bakeFlags) {
     }
     // Baked occlusion (FEATURE_BAKED_OCCLUSION) darkens the sector and baked light, not dynamic lights.
     float occlusion=1.0;
-    if(mapped&&(bakeFlags&FEATURE_BAKED_OCCLUSION)!=0u) {occlusion=round((1.0-0.45*(1.0-mix(ambient.y,1.0,max(even,visorLift()))))*16.0)/16.0;light*=occlusion;}
+    // Smooth shading under DOOM's distance darkening (c.doomLook.x 2): the
+    // occlusion unstepped, as the world shader then lays it smoothly over
+    // DOOM's steps; else in light-level steps as DERP draws it.
+    if(mapped&&(bakeFlags&FEATURE_BAKED_OCCLUSION)!=0u) {
+        occlusion=1.0-0.45*(1.0-mix(ambient.y,1.0,max(even,visorLift())));
+        if(c.doomLook.x<1.5) occlusion=round(occlusion*16.0)/16.0;
+        light*=occlusion;
+    }
     occlusion*=contact;
     // DERP's own gentle distance fade; with DOOM's distance darkening on
     // (c.doomLook.x, world.frag) that takes its place.

@@ -181,6 +181,11 @@ float lampShine(int sector) {
     if(!lampFlickers(sector))return 1;
     const LampRange &range=lampRanges[sector];
     int now=sectors[sector].lightlevel;
+    // Glowing lamps dim as DOOM's (settings.doomGlowLamps): a glowing or fire-
+    // flickering sector's lamps keep the share of their light DOOM's own
+    // level does (255 to 128 is about half), instead of going out at the
+    // bottom of the swing and leaving what they lit black beside steady lamps.
+    if(range.smooth&&settings.doomGlowLamps)return std::clamp(now/(float)std::max(range.peak,1),0.0f,1.0f);
     if(range.smooth)return std::clamp((now-range.low)/(float)(range.peak-range.low),0.0f,1.0f);
     return now*2<range.low+range.peak?0.0f:1.0f;
 }

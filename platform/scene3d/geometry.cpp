@@ -927,7 +927,7 @@ static void addFigures(const Uniforms &camera,float fraction,std::vector<Caster>
 // the sun where the player stands in it.
 static void playerShadow(const Uniforms &camera,float fraction) {
     mobj_t *self=players[displayplayer].mo;
-    if(!(settings.playerShadow&&camera.effects[2]==0&&self&&self->sprite>=0&&self->sprite<numsprites))return;
+    if(!(settings.playerShadow&&settings.lightShadows&&camera.effects[2]==0&&self&&self->sprite>=0&&self->sprite<numsprites))return;
     if(settings.blurStealth&&players[displayplayer].powers[pw_invisibility]>0)return;   // invisible: no shadow of your own
     float x,y,z;interpolatedPosition(*self,fraction,x,y,z);
     ShadowLight light={};float strongest=0.025f;bool found=false;
@@ -965,7 +965,7 @@ void geometry(const Uniforms &camera,float fraction) {
     for(auto &batch:nightmareBatches)batch.second.clear();
     surfaceLights.clear();
     std::copy(camera.eye,camera.eye+3,surfaceEye);
-    timed(Stat::Lights,[&]{collectFlashes(fraction,camera);collectFlatLights();});
+    timed(Stat::Lights,[&]{collectFlashes(fraction,camera);collectFlatLights();if(!settings.lightDynamic)flashes.count=0;});   // Lighting systems: no live lights
     timed(Stat::World,[&]{
         findReflection(camera);
         bool allSides=planGlassCaptures(camera);

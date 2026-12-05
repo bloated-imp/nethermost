@@ -335,6 +335,27 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                         "the cacodemon's and mancubus's green, the arachnotron's blue. Picked by hand for the stock monsters, searched for in other artwork; "
                         "their halo needs bloom.")}}}},
             {"Lighting",{
+                {"Lighting systems",{
+                    check("light_sector","1  Sector light",&s.lightSector,
+                        "DOOM's own light levels per sector, with their seams, light flow and contact shading. Off: only the other "
+                        "systems light the world. Numpad 1."),
+                    check("light_baked","2  Baked light",&s.lightBaked,
+                        "Everything baked at level load: lamps, glowing textures, windows, sun, sky, bounce and ambient occlusion. "
+                        "Off: lamps fall back to live lights (with Live lights on). Numpad 2."),
+                    check("light_dynamic","3  Live lights",&s.lightDynamic,
+                        "Lights worked out every frame: shots, projectiles, barrels, muzzle flashes, the flashlight, and the live "
+                        "copies of lamps that give them flicker and bump detail. Numpad 3."),
+                    check("light_shadows","4  Thing shadows",&s.lightShadows,
+                        "Shadows monsters and things throw from lights and the flashlight, and your own. Numpad 4."),
+                    check("light_glow","5  Glow",&s.lightGlow,
+                        "Glowing pixels of textures and sprites (screens, lamps, eyes, flames) and bloom. The light glowing textures "
+                        "throw stays with Baked and Live light. Numpad 5."),
+                    check("light_held","6  Weapon and face light",&s.lightHeld,
+                        "The weapon and the status bar face relit by the room, muzzle flashes and the god-mode eyes. Off: lit by the "
+                        "sector alone. Numpad 6."),
+                    check("light_exposure","7  Exposure",&s.lightExposure,
+                        "Eye adaptation between bright and dark places, and night vision's own exposure. Numpad 7; numpad 0 turns "
+                        "every lighting system back on.")}},
                 {"Baked at level load",{
                     check("baked_lights","Baked static lights",&s.bakedLights,
                         "Torches, lamps and glowing textures light the whole level, baked at level load; nearby ones still flicker."),
@@ -357,6 +378,9 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                     check("sun_shadows","Sun shadows",&s.sun,"Shadows and sunlit patches baked at level load from the sky texture and map geometry."),
                     check("bounce_light","Bounce light",&s.bounce,
                         "Sunlit and lamp-lit surfaces tint and lift what faces them, including ceilings; baked at level load."),
+                    check("doom_glow_lamps","Glowing lamps dim as DOOM's",&s.doomGlowLamps,
+                        "Lamps in glowing or fire-flickering sectors dim by the same share as DOOM's own light level (about half), "
+                        "instead of going fully out at the bottom of each glow, which left what they light black beside steady lamps."),
                     slider("bounce_tint","Room color from bounce",&s.bounceTint,0,4,0.5,
                         "Light from colored lamps, bounced around the room, tints its even light level too, so corners "
                         "the lamps never reach directly still take their color.",
@@ -612,6 +636,10 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                         "Light falls off with distance as in DOOM's own renderer, in its 32 whole steps: up close a room is lit full, "
                         "further off it sinks into the dark, a dim room within a few metres, a bright one hardly at all. Off: the gentle, "
                         "even fade of the 3D renderer."),
+                    check("smooth_doom_shading","Smooth shading in DOOM's light steps",&s.smoothDoomShading,
+                        "With DOOM distance darkening, its steps come from each sector's own light, and ambient occlusion and corner "
+                        "shading darken smoothly on top. Off: they're stepped along with it, which cuts hard-edged patches into dim walls.",
+                        [](const Settings &d){return d.lightDiminishing!=0;}),
                     check("ps1_dither","PS1 dithering",&s.ps1Dither,
                         "The colours cut to the PlayStation's 15 bits through its fine 4x4 dither pattern, which breaks smooth "
                         "shading and fog into a grain. The pattern sits on the render's pixels, so it is coarser at lower "
@@ -673,13 +701,6 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                     check("flicker_follows_bake","Lamp flicker follows soft shadows",&s.flickerFollowsBake,
                         "A torch's or lamp's flicker brightens and dims only where its baked light reaches, so it keeps the baked light's soft "
                         "shadow edges. Off: the flicker throws a sharp shadow of its own, which can show as a hard pulsing line on the floor."),
-                    slider("bake_cell","Baked light detail",&s.bakeCell,1,16,0.5,
-                        "The size in map units of the cells baked light, shadows, bounce and contact shading are stored in. Smaller is "
-                        "sharper and takes longer to bake; larger is softer and blurrier. 4 is the default. Changing it rebuilds and "
-                        "re-bakes the level, as loading it does. Very large maps coarsen it to fit."),
-                    check("flats_one_sided","Glow stays below ledges",&s.flatsOneSided,
-                        "Baked light from below a floor doesn't light it: a sunken slime or lava pit lights its own walls, not a strip along "
-                        "the edge of the walkway above it. Changing it re-bakes the level's lights."),
                     check("blur_weapon","Invisibility: weapon shimmers",&s.blurWeapon,
                         "With partial invisibility your weapon and hands are see-through and shimmer, as a spectre does."),
                     check("blur_face","Invisibility: face shimmers",&s.blurFace,

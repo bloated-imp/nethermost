@@ -110,10 +110,9 @@ struct Settings {
     // A lamp's flicker follows its baked light, soft shadows and all, instead of
     // throwing a sharp shadow of its own (world/surface_light.glsl).
     int flickerFollowsBake=1;
-    // Baked lights below a floor (or above a ceiling) don't light it (baked_lighting.h); changing it re-bakes the lights.
-    int flatsOneSided=1;
-    // Baked light cell size in map units (1-16): smaller is sharper and slower to bake (map.cpp).
-    float bakeCell=4.0f;
+    // Lighting systems, each switched whole (F4 Nethermost: Lighting systems; numpad 1-7,
+    // 0 all on): their own settings are kept and come back as they were.
+    int lightSector=1,lightBaked=1,lightDynamic=1,lightShadows=1,lightGlow=1,lightHeld=1,lightExposure=1;
     float visorShadowLift=0.75f;   // night vision: how far it sees into shade and shadows (0-1)
     float visorGain=5.0f;          // night vision: its amplification (1-10)
     int visorSmartExposure=1;      // night vision turns its gain down in bright places and keeps lights' detail // The PS1's Nightmare Spectres (p_nightmare.c): some Demons and Spectres, and a few new, darkening and twice as tough. // Spectres half see-through, lit as any monster, as on the PlayStation; 0 DOOM's dark shimmer.
@@ -200,6 +199,10 @@ struct Settings {
     int dimLitRooms=1; // Rooms the baked lamps and windows light well lose part of their flat sector light.
     float unlitDarkening=0.25f; // With dimLitRooms: the least share of flat light any indoor room loses (0-0.5).
     int bounce=1; // Light bounced from sunlit and lit surfaces, baked at level load.
+    // Glowing sectors' lamps dim as DOOM's light level does, not out (surface_lights.cpp lampShine).
+    int doomGlowLamps=1;
+    // Under DOOM distance darkening, ambient occlusion and contact shading darken smoothly over DOOM's steps (world.frag).
+    int smoothDoomShading=1;
     float bounceTint=3; // With bounce: how strongly bounced lamp light colors the sector light around it (0-4).
     int caustics=1; // Rippling light from liquids on nearby walls.
     // Experimental effects, each separately switchable.

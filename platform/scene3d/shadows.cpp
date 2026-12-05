@@ -7,6 +7,7 @@ namespace doom3d {
 // Contact shadows stay separate and remain after the transient shadow fades.
 void addEnemyShadow(const mobj_t &thing,const Image &image,int lump,bool flip,
                     float x,float y,float z,const Uniforms &camera,const ShadowLight *light,bool anyThing,const RagdollCard *card) {
+    if(!settings.lightShadows) return;   // Lighting systems: no thing shadows
     if(!anyThing&&!(thing.info->flags&MF_COUNTKILL)&&Game_ThingRole(thing.type)!=GAME_THING_UNCOUNTED_MONSTER) return;
     float u0=0,v0=0,u1=image.width,v1=image.height;
     if(card) {
@@ -86,6 +87,7 @@ static std::vector<WallPoint> clipWallPolygon(const std::vector<WallPoint> &poly
     return out;
 }
 void flashlightSilhouette(const mobj_t &thing,const Image &image,int lump,bool flip,float x,float y,float z,const Uniforms &camera,const Flash &beam,const RagdollCard *card) {
+    if(!settings.lightShadows) return;
     if(card&&(card->u1<=card->u0||card->v1<=card->v0))return;
     const float *lamp=beam.position;
     float cz=card?card->top-(card->v0+card->v1)*0.5f:z+units(thing.height)*0.5f;
