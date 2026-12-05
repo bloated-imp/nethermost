@@ -199,6 +199,8 @@ struct Settings {
     int dimLitRooms=1; // Rooms the baked lamps and windows light well lose part of their flat sector light.
     float unlitDarkening=0.25f; // With dimLitRooms: the least share of flat light any indoor room loses (0-0.5).
     int bounce=1; // Light bounced from sunlit and lit surfaces, baked at level load.
+    // Baked lights below a floor (or above a ceiling) don't light it (baked_lighting.h); changing it re-bakes the lights.
+    int flatsOneSided=1;
     // Glowing sectors' lamps dim as DOOM's light level does, not out (surface_lights.cpp lampShine).
     int doomGlowLamps=1;
     // Under DOOM distance darkening, ambient occlusion and contact shading darken smoothly over DOOM's steps (world.frag).

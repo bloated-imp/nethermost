@@ -378,6 +378,9 @@ std::vector<OptionGroup> optionGroups(Settings &s) {
                     check("sun_shadows","Sun shadows",&s.sun,"Shadows and sunlit patches baked at level load from the sky texture and map geometry."),
                     check("bounce_light","Bounce light",&s.bounce,
                         "Sunlit and lamp-lit surfaces tint and lift what faces them, including ceilings; baked at level load."),
+                    check("flats_one_sided","Glow stays below ledges",&s.flatsOneSided,
+                        "Baked light from below a floor doesn't light it: a sunken slime or lava pit lights its own walls, not a strip along "
+                        "the edge of the walkway above it. Changing it re-bakes the level's lights."),
                     check("doom_glow_lamps","Glowing lamps dim as DOOM's",&s.doomGlowLamps,
                         "Lamps in glowing or fire-flickering sectors dim by the same share as DOOM's own light level (about half), "
                         "instead of going fully out at the bottom of each glow, which left what they light black beside steady lamps."),
